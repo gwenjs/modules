@@ -1,10 +1,20 @@
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { execFile } from 'node:child_process'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
+import semver from 'semver'
 
+const run = promisify(execFile)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** The range every official entry declares for `@gwenjs/core` (D-96-b: no publication yet). */
+export const CORE_RANGE = '^1.0.0-alpha.0'
+/** Entries of this repo are published by the gwen monorepo: they carry no peer range. */
+const MONOREPO = 'gwenjs/gwen'
 
 function read(file) {
   try {
@@ -15,38 +25,238 @@ function read(file) {
   }
 }
 
-const registry = read('registry.json')
-const schema = read('schema.json')
-
-// Schema validation
-const ajv = new Ajv({ allErrors: true })
-addFormats(ajv)
-const validate = ajv.compile(schema)
-
-if (!validate(registry)) {
-  console.error('\n  ✗ registry.json failed schema validation:\n')
-  for (const err of validate.errors ?? []) {
-    const path = err.instancePath || '(root)'
-    console.error(`    • ${path}: ${err.message}`)
+/**
+ * @param {string[]} argv
+ * @returns {{ tag?: string, registry?: string }}
+ */
+export function parseArgs(argv) {
+  const options = {}
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    const value = argv[i + 1]
+    if ((arg !== '--tag' && arg !== '--registry') || !value || value.startsWith('--')) {
+      throw new Error(`REGISTRY:INVALID_ARG: ${arg}`)
+    }
+    options[arg.slice(2)] = value
+    i += 1
   }
-  console.error()
-  process.exit(1)
+  return options
 }
 
-// Uniqueness checks
-const names = registry.modules.map((m) => m.name)
-const npms = registry.modules.map((m) => m.npm)
+const fail = (code, message) => ({ code, message })
 
-const dupeNames = names.filter((n, i) => names.indexOf(n) !== i)
-const dupeNpms = npms.filter((n, i) => npms.indexOf(n) !== i)
-
-if (dupeNames.length > 0) {
-  console.error(`\n  ✗ Duplicate module names: ${dupeNames.join(', ')}\n`)
-  process.exit(1)
+/**
+ * Resolution check of one entry. `manifest` is the manifest of `<npm>@<tag>` or `undefined`;
+ * `module` is `{ isModule, name }` read from its `./module` default export, or `{ error }`.
+ */
+export function checkEntry(entry, manifest, module, { tag, registryUrl, reason }) {
+  const spec = `${entry.npm}@${tag}`
+  if (!manifest) {
+    const why = reason ? ` (npm ${reason})` : ''
+    return [fail('REGISTRY:PACKAGE_NOT_FOUND', `${spec} is not on ${registryUrl}${why}`)]
+  }
+  const errors = []
+  if (!manifest.exports?.['./module']) {
+    errors.push(fail('REGISTRY:MODULE_ENTRY_MISSING', `${spec} has no exports["./module"]`))
+  } else if (!module?.isModule) {
+    const detail = module?.error ?? 'the default export of ./module is not a module definition'
+    errors.push(fail('REGISTRY:MODULE_ENTRY_MISSING', `${spec} ${detail}`))
+  } else if (module.name !== entry.npm) {
+    errors.push(
+      fail('REGISTRY:MODULE_NAME_MISMATCH', `${spec} meta.name is ${module.name}, expected ${entry.npm}`),
+    )
+  }
+  const expected = entry.compatibility.gwen
+  if (entry.repo === MONOREPO) {
+    const range = manifest.dependencies?.['@gwenjs/core']
+    const min = range && semver.validRange(range) ? semver.minVersion(range) : null
+    if (!min || !semver.satisfies(min, CORE_RANGE)) {
+      errors.push(
+        fail(
+          'REGISTRY:COMPAT_RANGE_MISMATCH',
+          `${spec} depends on @gwenjs/core ${range}, which does not satisfy ${CORE_RANGE}`,
+        ),
+      )
+    }
+  } else if (manifest.peerDependencies?.['@gwenjs/core'] !== expected) {
+    const peer = manifest.peerDependencies?.['@gwenjs/core']
+    errors.push(
+      fail(
+        'REGISTRY:COMPAT_RANGE_MISMATCH',
+        `${spec} peer @gwenjs/core is ${peer}, registry.json says ${expected}`,
+      ),
+    )
+  }
+  return errors
 }
-if (dupeNpms.length > 0) {
-  console.error(`\n  ✗ Duplicate npm packages: ${dupeNpms.join(', ')}\n`)
-  process.exit(1)
+
+/**
+ * @param {{ modules: object[] }} registry
+ * @param {{ tag: string, registryUrl: string, resolver: object }} context
+ * @returns {Promise<{ entry: string, code: string, message: string }[]>}
+ */
+export async function checkResolution(registry, { tag, registryUrl, resolver }) {
+  const entries = registry.modules
+  const lookups = await Promise.all(
+    entries.map((e) =>
+      resolver.manifest(`${e.npm}@${tag}`).then(
+        (manifest) => ({ manifest }),
+        (error) => ({ reason: error.message }),
+      ),
+    ),
+  )
+  const loadable = entries.filter((e, i) => lookups[i].manifest?.exports?.['./module'])
+  const modules = loadable.length > 0 ? await resolver.loadModules(loadable, tag) : {}
+  return entries.flatMap((entry, i) =>
+    checkEntry(entry, lookups[i].manifest, modules[entry.npm], {
+      tag,
+      registryUrl,
+      reason: lookups[i].reason,
+    }).map((e) => ({ entry: entry.name, ...e })),
+  )
 }
 
-console.log(`\n  ✓ registry.json is valid — ${registry.modules.length} modules\n`)
+const LOAD_SCRIPT = `
+const names = JSON.parse(process.argv[1]);
+const out = {};
+for (const name of names) {
+  try {
+    const mod = await import(name + '/module');
+    const def = mod.default;
+    out[name] = { isModule: typeof def?.setup === 'function' && typeof def?.meta?.name === 'string', name: def?.meta?.name };
+  } catch (error) {
+    out[name] = { error: String(error?.message ?? error).split('\\n')[0] };
+  }
+}
+console.log(JSON.stringify(out));
+`
+
+/** `E404` from the JSON npm prints on stdout, any other code from its stderr. */
+function npmErrorCode(error) {
+  try {
+    return JSON.parse(error.stdout).error.code
+  } catch {
+    return /npm error code (\w+)/.exec(error.stderr ?? '')?.[1] ?? 'UNKNOWN'
+  }
+}
+
+/**
+ * The real resolver: `npm view` for the manifest, one temp install and one child process
+ * for the module entries. `registry` wins over every npm config, the scoped
+ * `@gwenjs:registry` included: it is passed for both. `env` is the environment of the npm
+ * calls (default: this process).
+ * @param {{ registry?: string, env?: NodeJS.ProcessEnv }} options
+ */
+export function createNpmResolver({ registry, env } = {}) {
+  const registryArgs = registry ? ['--registry', registry, `--@gwenjs:registry=${registry}`] : []
+  const withEnv = (options = {}) => (env ? { ...options, env } : options)
+  return {
+    async manifest(spec) {
+      try {
+        const { stdout } = await run('npm', ['view', spec, '--json', ...registryArgs], withEnv())
+        return stdout.trim() ? JSON.parse(stdout) : undefined
+      } catch (error) {
+        const code = npmErrorCode(error)
+        if (code === 'E404') return undefined
+        throw new Error(code)
+      }
+    },
+    async loadModules(entries, tag) {
+      const dir = mkdtempSync(join(tmpdir(), 'gwen-registry-check-'))
+      try {
+        writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}')
+        // Peers are not installed: the stack stamps the core group, a satellite peer such as
+        // @gwenjs/math ^0.1.1 has no match there. The module entry only needs the kit.
+        const specs = [...entries.map((e) => `${e.npm}@${tag}`), `@gwenjs/kit@${tag}`]
+        const flags = ['--no-audit', '--no-fund', '--ignore-scripts', '--legacy-peer-deps']
+        await run('npm', ['install', ...flags, ...registryArgs, ...specs], withEnv({ cwd: dir }))
+        const names = JSON.stringify(entries.map((e) => e.npm))
+        const { stdout } = await run(process.execPath, ['--input-type=module', '-e', LOAD_SCRIPT, names], {
+          cwd: dir,
+        })
+        return JSON.parse(stdout)
+      } catch (error) {
+        const reason = `could not be installed: ${String(error.message).split('\n')[0]}`
+        return Object.fromEntries(entries.map((e) => [e.npm, { error: reason }]))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  }
+}
+
+/**
+ * The registry the check queries: `--registry`, else what npm is configured with
+ * (`npm_config_@gwenjs:registry` or `.npmrc` of the stack harness, then `npm_config_registry`).
+ */
+export async function describeRegistry({ registry } = {}) {
+  if (registry) return registry
+  let value = 'https://registry.npmjs.org/'
+  for (const key of ['registry', '@gwenjs:registry']) {
+    const { stdout } = await run('npm', ['config', 'get', key])
+    if (stdout.trim() && stdout.trim() !== 'undefined') value = stdout.trim()
+  }
+  return value
+}
+
+async function main() {
+  let options
+  try {
+    options = parseArgs(process.argv.slice(2))
+  } catch (err) {
+    console.error(`\n  ✗ ${err.message}\n`)
+    process.exit(1)
+  }
+  const registry = read('registry.json')
+  const schema = read('schema.json')
+
+  // Schema validation
+  const ajv = new Ajv({ allErrors: true })
+  addFormats(ajv)
+  const validate = ajv.compile(schema)
+
+  if (!validate(registry)) {
+    console.error('\n  ✗ registry.json failed schema validation:\n')
+    for (const err of validate.errors ?? []) {
+      const path = err.instancePath || '(root)'
+      console.error(`    • ${path}: ${err.message}`)
+    }
+    console.error()
+    process.exit(1)
+  }
+
+  // Uniqueness checks
+  const names = registry.modules.map((m) => m.name)
+  const npms = registry.modules.map((m) => m.npm)
+
+  const dupeNames = names.filter((n, i) => names.indexOf(n) !== i)
+  const dupeNpms = npms.filter((n, i) => npms.indexOf(n) !== i)
+
+  if (dupeNames.length > 0) {
+    console.error(`\n  ✗ Duplicate module names: ${dupeNames.join(', ')}\n`)
+    process.exit(1)
+  }
+  if (dupeNpms.length > 0) {
+    console.error(`\n  ✗ Duplicate npm packages: ${dupeNpms.join(', ')}\n`)
+    process.exit(1)
+  }
+
+  console.log(`\n  ✓ registry.json is valid — ${registry.modules.length} modules\n`)
+
+  // Resolution check: only when a dist-tag or a registry is given (nothing is published yet).
+  if (options.tag === undefined && options.registry === undefined) return
+  const tag = options.tag ?? 'latest'
+  const registryUrl = await describeRegistry(options)
+  const resolver = createNpmResolver({ registry: registryUrl })
+  const errors = await checkResolution(registry, { tag, registryUrl, resolver })
+  if (errors.length > 0) {
+    console.error(`  ✗ ${errors.length} resolution error(s) on ${registryUrl} (tag ${tag}):\n`)
+    for (const e of errors) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+  console.log(`  ✓ every entry resolves on ${registryUrl} (tag ${tag})\n`)
+}
+
+const entry = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : ''
+if (entry === import.meta.url) await main()

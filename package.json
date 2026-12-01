@@ -8,6 +8,7 @@
   },
   "scripts": {
     "validate": "node scripts/validate.mjs",
+    "test": "node --test scripts/*.test.mjs",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs"
@@ -15,6 +16,7 @@
   "devDependencies": {
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "semver": "^7.8.6",
     "vitepress": "^1.6.4"
   }
 }
