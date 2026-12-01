@@ -33,6 +33,12 @@ Community modules are listed in [`registry.json`](../registry.json).
 **`name`** — unique kebab-case identifier (`^[a-z0-9][a-z0-9-]*$`)
 **`category`** — one of: `Physics`, `Audio`, `Rendering`, `Debug`, `Input`, `Networking`, `UI`, `Other`
 **`type`** — `official` (gwenjs org only) or `community`
+**`extends`** — optional, community entries only: the `name` of each entry whose plugin yours extends
+(for example `"extends": ["renderer-html"]`). Your package lists the same plugins by npm name in
+`gwen.extends` of its `package.json`. `pnpm validate` rejects a name that is not an entry
+(`REGISTRY:EXTENDS_UNKNOWN`), an `official` entry that extends (`REGISTRY:EXTENDS_OFFICIAL`) and a loop
+(`REGISTRY:EXTENDS_CYCLE`). With `--tag` or `--registry` it also compares the published `gwen.extends`
+with this list (`REGISTRY:EXTENDS_MISMATCH`).
 
 ### Validate locally before opening a PR
 

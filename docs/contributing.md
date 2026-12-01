@@ -48,6 +48,12 @@ Add one entry to the `modules` array:
 **Allowed categories:** `Physics`, `Audio`, `Rendering`, `Debug`, `Input`,
 `Networking`, `UI`, `Other`
 
+**Extending another plugin (optional, community entries only):** add
+`"extends": ["renderer-html"]`, the `name` of each entry whose plugin yours extends. The
+package lists the same plugins by npm name in the `gwen.extends` field of its `package.json`.
+`pnpm validate` rejects a name that is not an entry, an `official` entry that extends, and a
+loop; with `--tag` or `--registry` it also compares the published `gwen.extends` with this list.
+
 ## Pull Request Checklist
 
 - [ ] Entry is added at the end of the `modules` array
