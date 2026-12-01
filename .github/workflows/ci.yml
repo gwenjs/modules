@@ -2,9 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/hooks]
   pull_request:
-    branches: [main]
 
 jobs:
   validate:
@@ -15,6 +14,8 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Validate registry
         run: pnpm validate
+      - name: Test the registry check
+        run: pnpm test
       - name: Build docs
         run: pnpm docs:build
       - run: node scripts/check-governance.mjs
