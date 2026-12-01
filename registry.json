@@ -73,6 +73,18 @@
       "type": "official",
       "deprecated": false,
       "compatibility": { "gwen": "^1.0.0-alpha.0" }
+    },
+    {
+      "name": "renderer-three",
+      "displayName": "Three.js Renderer",
+      "description": "Three.js surface renderer: one WebGL canvas per engine, useThree poses from transform:2d and transform:3d",
+      "npm": "@gwenjs/renderer-three",
+      "repo": "gwenjs/renderer-three",
+      "website": "https://github.com/gwenjs/renderer-three",
+      "category": "Rendering",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" }
     }
   ]
 }
