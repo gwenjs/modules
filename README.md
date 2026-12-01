@@ -35,5 +35,6 @@ See the [contributing guide](https://gwenjs.github.io/modules/contributing) for 
 
 ```bash
 pnpm validate   # validate registry.json against the schema
+pnpm test       # run the tests of the validation script
 pnpm docs:dev   # browse the registry locally
 ```

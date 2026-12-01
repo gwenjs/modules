@@ -26,7 +26,7 @@ Community modules are listed in [`registry.json`](../registry.json).
   "category": "Other",
   "type": "community",
   "deprecated": false,
-  "compatibility": { "gwen": ">=0.1.0" }
+  "compatibility": { "gwen": "^1.0.0-alpha.0" }
 }
 ```
 

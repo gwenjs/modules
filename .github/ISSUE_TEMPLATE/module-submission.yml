@@ -63,7 +63,7 @@ body:
     id: compatibility
     attributes:
       label: Compatible GWEN version range (semver)
-      placeholder: ">=0.1.0"
+      placeholder: "^1.0.0-alpha.0"
     validations:
       required: true
 
