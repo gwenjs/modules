@@ -46,6 +46,13 @@
             "properties": {
               "gwen": { "type": "string", "description": "semver range" }
             }
+          },
+          "extends": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9\\-]*$" },
+            "description": "Registry names of the plugins this entry extends; only a community entry may declare it"
           }
         }
       }
