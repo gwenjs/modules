@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import Ajv from 'ajv'
+import addFormats from 'ajv-formats'
 
 const run = promisify(execFile)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -460,6 +462,238 @@ describe('pnpm validate against a registry', () => {
       result.stderr.includes(`physics3d: REGISTRY:PACKAGE_NOT_FOUND @gwenjs/physics3d@integration is not on ${url}`),
       result.stderr,
     )
+  })
+})
+
+/** Fixtures of the extension model: an official base and the community plugins that extend it. */
+const community = (name, extra = {}) => ({
+  name,
+  displayName: name,
+  description: `The ${name} plugin`,
+  npm: `gwen-${name}`,
+  repo: `acme/gwen-${name}`,
+  website: '',
+  category: 'Rendering',
+  type: 'community',
+  deprecated: false,
+  compatibility: { gwen: '^1.0.0-alpha.0' },
+  ...extra,
+})
+const official = (name, extra = {}) =>
+  community(name, { npm: `@gwenjs/${name}`, repo: `gwenjs/${name}`, type: 'official', ...extra })
+const registryOf = (...modules) => ({ version: '1', generatedAt: '2026-12-01T00:00:00.000Z', modules })
+const htmlBase = official('renderer-html')
+const htmlFx = community('html-fx', { extends: ['renderer-html'] })
+
+/** The guard of the extension tests: on a validate.mjs without the check this assertion fails. */
+function extensionApi() {
+  assert.equal(typeof mod.checkExtends, 'function', 'validate.mjs exports checkExtends')
+  return mod
+}
+
+describe('schema.json extends', () => {
+  const schema = JSON.parse(readFileSync(join(root, 'schema.json'), 'utf8'))
+  const ajv = new Ajv({ allErrors: true })
+  addFormats(ajv)
+  const validate = ajv.compile(schema)
+  const errorsFor = (value) => {
+    validate(registryOf(htmlBase, community('html-fx', { extends: value })))
+    return (validate.errors ?? []).map((e) => `${e.instancePath} ${e.keyword}`)
+  }
+
+  it('accepts extends as a non-empty list of registry names', () => {
+    assert.deepEqual(errorsFor(['renderer-html', 'camera2d']), [])
+  })
+
+  for (const [title, value, expected] of [
+    ['rejects an extends that is not an array', 'renderer-html', '/modules/1/extends type'],
+    ['rejects an extends name that is not kebab-case', ['Renderer_HTML'], '/modules/1/extends/0 pattern'],
+    ['rejects a duplicated extends name', ['renderer-html', 'renderer-html'], '/modules/1/extends uniqueItems'],
+    ['rejects an empty extends', [], '/modules/1/extends minItems'],
+  ]) {
+    it(title, () => {
+      assert.deepEqual(errorsFor(value), [expected])
+    })
+  }
+})
+
+describe('checkExtends', () => {
+  it('accepts an extends that names entries, an extension of an extension included', () => {
+    const { checkExtends } = extensionApi()
+    const top = community('html-fx-top', { extends: ['html-fx'] })
+    assert.deepEqual(checkExtends(registryOf(htmlBase, htmlFx, top)), [])
+    assert.deepEqual(
+      checkExtends(registryOf(htmlBase, community('lone', { extends: ['nowhere'] }))).map((e) => e.code),
+      ['REGISTRY:EXTENDS_UNKNOWN'],
+    )
+  })
+
+  it('reports an extends that names no entry as REGISTRY:EXTENDS_UNKNOWN', () => {
+    const { checkExtends } = extensionApi()
+    const errors = checkExtends(registryOf(htmlBase, community('html-fx', { extends: ['renderer-html', 'camera9d'] })))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['html-fx REGISTRY:EXTENDS_UNKNOWN'])
+    assert.equal(errors[0].message, 'html-fx extends camera9d, which is not an entry of registry.json')
+  })
+
+  it('reports an official entry that extends as REGISTRY:EXTENDS_OFFICIAL', () => {
+    const { checkExtends } = extensionApi()
+    const errors = checkExtends(registryOf(htmlBase, official('camera2d', { extends: ['renderer-html'] })))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['camera2d REGISTRY:EXTENDS_OFFICIAL'])
+    assert.equal(errors[0].message, 'camera2d is official and extends renderer-html: an official plugin extends nothing')
+  })
+
+  it('reports an entry that extends itself as REGISTRY:EXTENDS_CYCLE', () => {
+    const { checkExtends } = extensionApi()
+    const errors = checkExtends(registryOf(htmlBase, community('html-fx', { extends: ['html-fx'] })))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['html-fx REGISTRY:EXTENDS_CYCLE'])
+  })
+
+  it('reports each entry of a loop of extensions as REGISTRY:EXTENDS_CYCLE', () => {
+    const { checkExtends } = extensionApi()
+    const loop = [community('fx-a', { extends: ['fx-b'] }), community('fx-b', { extends: ['fx-c'] }), community('fx-c', { extends: ['fx-a'] })]
+    const errors = checkExtends(registryOf(htmlBase, ...loop, community('fx-out', { extends: ['fx-a'] })))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), [
+      'fx-a REGISTRY:EXTENDS_CYCLE',
+      'fx-b REGISTRY:EXTENDS_CYCLE',
+      'fx-c REGISTRY:EXTENDS_CYCLE',
+    ])
+  })
+})
+
+describe('checkEntry extends', () => {
+  const peers = { peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' } }
+  const published = (list) => ({ ...withModuleEntry, ...peers, gwen: { type: 'plugin', extends: list } })
+  const ask = (entry, manifest, bases) => mod.checkEntry(entry, manifest, goodModule(entry.npm), { ...context, bases })
+
+  it('compares the published gwen.extends with the npm names of extends, in any order', () => {
+    const two = community('html-fx', { extends: ['renderer-html', 'camera2d'] })
+    const a = '@gwenjs/camera2d'
+    const b = '@gwenjs/renderer-html'
+    assert.deepEqual(ask(two, published([a, b]), [b, a]), [])
+    assert.deepEqual(ask(two, published([b, a]), [a, b]), [])
+    assert.deepEqual(codes(ask(two, published([b]), [b, a])), ['REGISTRY:EXTENDS_MISMATCH'])
+  })
+
+  it('reports a published gwen.extends that differs as REGISTRY:EXTENDS_MISMATCH naming both lists', () => {
+    const errors = ask(htmlFx, published(['@gwenjs/camera2d']), ['@gwenjs/renderer-html'])
+    assert.deepEqual(codes(errors), ['REGISTRY:EXTENDS_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      'gwen-html-fx@integration gwen.extends is [@gwenjs/camera2d], registry.json says [@gwenjs/renderer-html]',
+    )
+  })
+
+  it('reports an extends whose package publishes no gwen.extends as REGISTRY:EXTENDS_MISMATCH', () => {
+    const errors = ask(htmlFx, { ...withModuleEntry, ...peers }, ['@gwenjs/renderer-html'])
+    assert.deepEqual(codes(errors), ['REGISTRY:EXTENDS_MISMATCH'])
+    assert.match(errors[0].message, /gwen\.extends is \[\], registry\.json says \[@gwenjs\/renderer-html\]/)
+  })
+
+  it('reports an entry without extends whose package publishes a gwen.extends as REGISTRY:EXTENDS_MISMATCH', () => {
+    const errors = ask(satelliteEntry, published(['@gwenjs/renderer-html']), [])
+    assert.deepEqual(codes(errors), ['REGISTRY:EXTENDS_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/input@integration gwen\.extends is \[@gwenjs\/renderer-html\], registry\.json says \[\]/)
+  })
+})
+
+describe('checkResolution extends', () => {
+  it('gives checkEntry the npm names of the entries that extends names', async () => {
+    const resolver = {
+      manifest: async (spec) => ({
+        ...withModuleEntry,
+        peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' },
+        ...(spec.startsWith('gwen-html-fx@') ? { gwen: { extends: ['@gwenjs/camera2d'] } } : {}),
+      }),
+      loadModules: async (entries) => Object.fromEntries(entries.map((e) => [e.npm, goodModule(e.npm)])),
+    }
+    const errors = await mod.checkResolution(registryOf(htmlBase, htmlFx), { ...context, resolver })
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['html-fx REGISTRY:EXTENDS_MISMATCH'])
+    assert.match(errors[0].message, /registry\.json says \[@gwenjs\/renderer-html\]/)
+  })
+})
+
+describe('pnpm validate with extends', () => {
+  const dirs = []
+  after(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+  })
+
+  /** A copy of the script and the schema next to a registry.json of the test, with this repo's node_modules. */
+  function scratchRepo(registryJson) {
+    const dir = mkdtempSync(join(tmpdir(), 'registry-extends-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'scripts'))
+    copyFileSync(join(root, 'scripts/validate.mjs'), join(dir, 'scripts/validate.mjs'))
+    copyFileSync(join(root, 'schema.json'), join(dir, 'schema.json'))
+    writeFileSync(join(dir, 'registry.json'), JSON.stringify(registryJson))
+    symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
+    return dir
+  }
+  const cliIn = async (dir, args = [], env = {}) => {
+    try {
+      const { stdout, stderr } = await run(process.execPath, ['scripts/validate.mjs', ...args], { cwd: dir, env: isolatedEnv(env) })
+      return { code: 0, stdout, stderr }
+    } catch (error) {
+      return { code: error.code, stdout: error.stdout, stderr: error.stderr }
+    }
+  }
+
+  it('accepts a community extension of an official entry', async () => {
+    const result = await cliIn(scratchRepo(registryOf(htmlBase, htmlFx)))
+    assert.equal(result.code, 0, result.stderr)
+    assert.match(result.stdout, /registry\.json is valid — 2 modules/)
+  })
+
+  it('exits 1 with REGISTRY:EXTENDS_UNKNOWN when extends names no entry', async () => {
+    const result = await cliIn(scratchRepo(registryOf(htmlBase, community('html-fx', { extends: ['camera9d'] }))))
+    assert.equal(result.code, 1)
+    assert.ok(result.stderr.includes('html-fx: REGISTRY:EXTENDS_UNKNOWN html-fx extends camera9d, which is not an entry of registry.json'), result.stderr)
+  })
+
+  it('exits 1 with REGISTRY:EXTENDS_OFFICIAL when an official entry extends', async () => {
+    const result = await cliIn(scratchRepo(registryOf(htmlBase, official('camera2d', { extends: ['renderer-html'] }))))
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /camera2d: REGISTRY:EXTENDS_OFFICIAL/)
+  })
+
+  it('reads the published gwen.extends through npm and exits 1 with REGISTRY:EXTENDS_MISMATCH', async () => {
+    const requests = []
+    const server = createServer((req, res) => {
+      const name = decodeURIComponent((req.url ?? '').slice(1))
+      requests.push(name)
+      const gwen = name === 'gwen-html-fx' ? { type: 'plugin', extends: ['@gwenjs/camera2d'] } : undefined
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          name,
+          'dist-tags': { integration: '1.0.0' },
+          versions: { '1.0.0': { name, version: '1.0.0', peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' }, gwen } },
+        }),
+      )
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/`
+      const result = await cliIn(scratchRepo(registryOf(htmlBase, htmlFx)), ['--tag', 'integration', '--registry', url])
+      assert.equal(result.code, 1)
+      assert.ok(
+        result.stderr.includes('html-fx: REGISTRY:EXTENDS_MISMATCH gwen-html-fx@integration gwen.extends is [@gwenjs/camera2d], registry.json says [@gwenjs/renderer-html]'),
+        result.stderr,
+      )
+      assert.ok(requests.includes('gwen-html-fx'), `the registry saw ${JSON.stringify(requests)}`)
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+})
+
+describe('extends in the contributing guides', () => {
+  it('documents the field and its rules in both contributing guides', () => {
+    for (const file of ['.github/CONTRIBUTING.md', 'docs/contributing.md']) {
+      const text = readFileSync(join(root, file), 'utf8')
+      assert.match(text, /"extends": \["renderer-html"\]/, `${file} shows the extends field`)
+      assert.match(text, /gwen\.extends/, `${file} names the published list it is compared with`)
+    }
   })
 })
 
