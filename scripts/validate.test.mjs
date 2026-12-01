@@ -62,7 +62,7 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the six official plugins with their npm names and categories', () => {
+  it('lists the seven official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'camera2d @gwenjs/camera2d Rendering',
@@ -71,6 +71,7 @@ describe('registry.json', () => {
       'physics2d @gwenjs/physics2d Physics',
       'physics3d @gwenjs/physics3d Physics',
       'renderer-html @gwenjs/renderer-html Rendering',
+      'renderer-three @gwenjs/renderer-three Rendering',
     ])
   })
 
@@ -83,12 +84,59 @@ describe('registry.json', () => {
       'renderer-html': 'gwenjs/renderer-html',
       camera2d: 'gwenjs/camera2D',
       camera3d: 'gwenjs/camera3D',
+      'renderer-three': 'gwenjs/renderer-three',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 6)
+    assert.equal(registry.modules.length, 7)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
+  })
+})
+
+describe('the renderer-three entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'renderer-three')
+  const peers = { '@gwenjs/core': '^1.0.0-alpha.0', '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const found = () => {
+    assert.ok(entry, 'registry.json has a renderer-three entry')
+    return entry
+  }
+
+  it('declares the fields of the ticket', () => {
+    assert.deepEqual(found(), {
+      name: 'renderer-three',
+      displayName: 'Three.js Renderer',
+      description: 'Three.js surface renderer: one WebGL canvas per engine, useThree poses from transform:2d and transform:3d',
+      npm: '@gwenjs/renderer-three',
+      repo: 'gwenjs/renderer-three',
+      website: 'https://github.com/gwenjs/renderer-three',
+      category: 'Rendering',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+    })
+  })
+
+  it('is checked through the peer range of the package, like every other satellite', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/renderer-three'), context), [])
+  })
+
+  it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another core range', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' } }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/renderer-three'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/renderer-three@integration peer @gwenjs\/core is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
+  })
+
+  it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    const errors = checkEntry(found(), manifest, { isModule: true, name: 'renderer-three' }, context)
+    assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
+    assert.match(errors[0].message, /meta\.name is renderer-three, expected @gwenjs\/renderer-three/)
   })
 })
 
