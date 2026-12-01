@@ -49,7 +49,7 @@ const fail = (code, message) => ({ code, message })
  * Resolution check of one entry. `manifest` is the manifest of `<npm>@<tag>` or `undefined`;
  * `module` is `{ isModule, name }` read from its `./module` default export, or `{ error }`.
  */
-export function checkEntry(entry, manifest, module, { tag, registryUrl, reason }) {
+export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [] }) {
   const spec = `${entry.npm}@${tag}`
   if (!manifest) {
     const why = reason ? ` (npm ${reason})` : ''
@@ -87,7 +87,47 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason }
       ),
     )
   }
+  // The published `gwen.extends` (npm names) is the list the entry declares by registry name.
+  const published = [...(Array.isArray(manifest.gwen?.extends) ? manifest.gwen.extends : [])].sort()
+  if (published.join() !== [...bases].sort().join()) {
+    errors.push(
+      fail(
+        'REGISTRY:EXTENDS_MISMATCH',
+        `${spec} gwen.extends is [${published.join(', ')}], registry.json says [${[...bases].sort().join(', ')}]`,
+      ),
+    )
+  }
   return errors
+}
+
+/**
+ * Offline relations between the entries: `extends` names entries, an official entry extends
+ * nothing, and no entry reaches itself through `extends`.
+ * @param {{ modules: object[] }} registry
+ * @returns {{ entry: string, code: string, message: string }[]}
+ */
+export function checkExtends(registry) {
+  const byName = new Map(registry.modules.map((m) => [m.name, m]))
+  const reaches = (from, target, seen = new Set()) =>
+    (byName.get(from)?.extends ?? []).some(
+      (next) => next === target || (!seen.has(next) && seen.add(next) && reaches(next, target, seen)),
+    )
+  return registry.modules.flatMap((entry) => {
+    if (!entry.extends) return []
+    const errors = []
+    if (entry.type === 'official') {
+      errors.push(
+        fail('REGISTRY:EXTENDS_OFFICIAL', `${entry.name} is official and extends ${entry.extends.join(', ')}: an official plugin extends nothing`),
+      )
+    }
+    for (const base of entry.extends.filter((name) => !byName.has(name))) {
+      errors.push(fail('REGISTRY:EXTENDS_UNKNOWN', `${entry.name} extends ${base}, which is not an entry of registry.json`))
+    }
+    if (reaches(entry.name, entry.name)) {
+      errors.push(fail('REGISTRY:EXTENDS_CYCLE', `${entry.name} extends itself, directly or through other entries`))
+    }
+    return errors.map((e) => ({ entry: entry.name, ...e }))
+  })
 }
 
 /**
@@ -97,6 +137,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason }
  */
 export async function checkResolution(registry, { tag, registryUrl, resolver }) {
   const entries = registry.modules
+  const npmOf = new Map(entries.map((e) => [e.name, e.npm]))
   const lookups = await Promise.all(
     entries.map((e) =>
       resolver.manifest(`${e.npm}@${tag}`).then(
@@ -112,6 +153,7 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       tag,
       registryUrl,
       reason: lookups[i].reason,
+      bases: (entry.extends ?? []).map((name) => npmOf.get(name)).filter(Boolean),
     }).map((e) => ({ entry: entry.name, ...e })),
   )
 }
@@ -238,6 +280,14 @@ async function main() {
   }
   if (dupeNpms.length > 0) {
     console.error(`\n  ✗ Duplicate npm packages: ${dupeNpms.join(', ')}\n`)
+    process.exit(1)
+  }
+
+  const relations = checkExtends(registry)
+  if (relations.length > 0) {
+    console.error(`\n  ✗ ${relations.length} extends error(s) in registry.json:\n`)
+    for (const e of relations) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
     process.exit(1)
   }
 
