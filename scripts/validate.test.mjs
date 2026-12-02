@@ -96,6 +96,43 @@ describe('registry.json', () => {
     assert.equal(registry.modules.length, 8)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
+
+  it('declares the contract of every plugin as its package publishes it', () => {
+    const contract = Object.fromEntries(
+      Object.values(byName).map((m) => [
+        m.name,
+        { provides: m.provides, requires: m.requires, hookNamespace: m.hookNamespace, version: m.version },
+      ]),
+    )
+    assert.deepEqual(JSON.parse(JSON.stringify(contract)), {
+      physics2d: {},
+      physics3d: {},
+      input: {
+        provides: ['input', 'player:0', 'player:1', 'player:2', 'player:3'],
+        hookNamespace: 'input',
+        version: '^0.1.0',
+      },
+      'renderer-html': {
+        provides: ['renderer:html', 'renderer-html:extension'],
+        requires: { services: ['layerManager', 'viewportManager', 'transform:2d'], optional: ['cameraManager'] },
+        hookNamespace: 'renderer-html',
+      },
+      camera2d: {},
+      camera3d: { provides: ['camera3d'], requires: { plugins: ['camera-core'], services: ['viewportManager'] } },
+      'renderer-three': {
+        provides: ['renderer:three'],
+        requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] },
+      },
+      assets: { provides: ['assets', 'assets:extension'], hookNamespace: 'assets' },
+    })
+  })
+
+  it('declares a default preset that lists registry entries by npm name', () => {
+    assert.deepEqual(registry.presets, [{ name: 'default', modules: ['@gwenjs/input'] }])
+    for (const preset of registry.presets ?? []) {
+      for (const npm of preset.modules) assert.ok(registry.modules.some((m) => m.npm === npm), npm)
+    }
+  })
 })
 
 describe('the renderer-three entry', () => {
@@ -118,6 +155,8 @@ describe('the renderer-three entry', () => {
       type: 'official',
       deprecated: false,
       compatibility: { gwen: '^1.0.0-alpha.0' },
+      provides: ['renderer:three'],
+      requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] },
     })
   })
 
@@ -164,6 +203,8 @@ describe('the assets entry', () => {
       type: 'official',
       deprecated: false,
       compatibility: { gwen: '^1.0.0-alpha.0' },
+      provides: ['assets', 'assets:extension'],
+      hookNamespace: 'assets',
     })
   })
 
@@ -762,6 +803,193 @@ describe('extends in the contributing guides', () => {
       assert.match(text, /"extends": \["renderer-html"\]/, `${file} shows the extends field`)
       assert.match(text, /gwen\.extends/, `${file} names the published list it is compared with`)
     }
+  })
+})
+
+describe('schema.json contract fields', () => {
+  const schema = JSON.parse(readFileSync(join(root, 'schema.json'), 'utf8'))
+  const ajv = new Ajv({ allErrors: true })
+  addFormats(ajv)
+  const validate = ajv.compile(schema)
+  const errorsFor = (extra, presets) => {
+    validate({ ...registryOf(official('audio', extra)), ...(presets ? { presets } : {}) })
+    return (validate.errors ?? []).map((e) => `${e.instancePath} ${e.keyword}`)
+  }
+
+  it('accepts provides, requires, hookNamespace, starter and presets', () => {
+    const extra = {
+      provides: ['audio', 'audio:bus'],
+      requires: { plugins: ['camera-core'], services: ['assets'], optional: ['viewportManager'] },
+      hookNamespace: 'audio',
+      starter: false,
+      version: '^0.1.0',
+    }
+    assert.deepEqual(errorsFor(extra, [{ name: 'default', modules: ['@gwenjs/audio'] }]), [])
+  })
+
+  for (const [title, extra, expected] of [
+    ['rejects a provides that is not an array', { provides: 'audio' }, '/modules/0/provides type'],
+    ['rejects a service listed twice in provides', { provides: ['audio', 'audio'] }, '/modules/0/provides uniqueItems'],
+    ['rejects an empty service name in requires.services', { requires: { services: [''] } }, '/modules/0/requires/services/0 minLength'],
+    ['rejects a requires key other than plugins, services or optional', { requires: { optionalServices: [] } }, '/modules/0/requires additionalProperties'],
+    ['rejects a hookNamespace that is not lowercase kebab-case', { hookNamespace: 'Audio_FX' }, '/modules/0/hookNamespace pattern'],
+    ['rejects a starter that is not a boolean', { starter: 'yes' }, '/modules/0/starter type'],
+    ['rejects a version that is not a string', { version: 1 }, '/modules/0/version type'],
+    ['rejects an empty version', { version: '' }, '/modules/0/version minLength'],
+    ['rejects a service listed twice in requires.optional', { requires: { optional: ['assets', 'assets'] } }, '/modules/0/requires/optional uniqueItems'],
+  ]) {
+    it(title, () => {
+      assert.deepEqual(errorsFor(extra), [expected])
+    })
+  }
+
+  for (const [title, presets, expected] of [
+    ['rejects a preset without modules', [{ name: 'default', modules: [] }], '/presets/0/modules minItems'],
+    ['rejects a preset name that is not kebab-case', [{ name: 'Default', modules: ['@gwenjs/audio'] }], '/presets/0/name pattern'],
+    ['rejects an unknown key of a preset', [{ name: 'default', modules: ['@gwenjs/audio'], extra: 1 }], '/presets/0 additionalProperties'],
+    ['rejects a module listed twice in a preset', [{ name: 'default', modules: ['@gwenjs/audio', '@gwenjs/audio'] }], '/presets/0/modules uniqueItems'],
+  ]) {
+    it(title, () => {
+      assert.deepEqual(errorsFor({}, presets), [expected])
+    })
+  }
+})
+
+/** The guard of the contract tests: on a validate.mjs without the check this assertion fails. */
+function contractApi() {
+  assert.equal(typeof mod.checkContract, 'function', 'validate.mjs exports checkContract')
+  return mod
+}
+
+describe('checkContract', () => {
+  const ns = (name, hookNamespace, extra = {}) => official(name, { hookNamespace, ...extra })
+  const found = (registry) => contractApi().checkContract(registry).map((e) => `${e.entry} ${e.code}`)
+
+  it('accepts distinct namespaces, entries without one, and a registry without presets', () => {
+    assert.deepEqual(found(registryOf(ns('audio', 'audio'), ns('input', 'input'), official('physics2d'))), [])
+  })
+
+  it('reports two entries that share a hookNamespace as REGISTRY:HOOK_NAMESPACE_DUPLICATE naming both', () => {
+    const errors = contractApi().checkContract(registryOf(ns('audio', 'sound'), ns('input', 'input'), ns('synth', 'sound')))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['synth REGISTRY:HOOK_NAMESPACE_DUPLICATE'])
+    assert.equal(errors[0].message, 'synth declares hookNamespace "sound", which audio already declares')
+  })
+
+  it('reports each core namespace as REGISTRY:HOOK_NAMESPACE_RESERVED', () => {
+    const reserved = ['engine', 'entity', 'scene', 'plugin', 'actor', 'prefab', 'service']
+    const errors = contractApi().checkContract(registryOf(...reserved.map((n) => ns(`x-${n}`, n))))
+    assert.deepEqual(errors.map((e) => e.code), reserved.map(() => 'REGISTRY:HOOK_NAMESPACE_RESERVED'))
+    assert.equal(errors[0].message, 'x-engine declares hookNamespace "engine", which is reserved by the core')
+  })
+
+  it('reports a namespace owned by a framework package as REGISTRY:HOOK_NAMESPACE_OWNED naming the owner', () => {
+    const owners = {
+      viewport: '@gwenjs/renderer-core',
+      camera: '@gwenjs/camera-core',
+      physics: '@gwenjs/physics-core',
+      physics3d: '@gwenjs/physics3d',
+    }
+    const errors = contractApi().checkContract(registryOf(...Object.keys(owners).map((n) => ns(`x-${n}`, n))))
+    assert.deepEqual(errors.map((e) => e.code), Object.keys(owners).map(() => 'REGISTRY:HOOK_NAMESPACE_OWNED'))
+    assert.deepEqual(
+      errors.map((e) => e.message),
+      Object.entries(owners).map(([n, owner]) => `x-${n} declares hookNamespace "${n}", which belongs to ${owner}`),
+    )
+  })
+
+  it('reports an owned namespace as REGISTRY:HOOK_NAMESPACE_OWNED, not as a duplicate, when its owner declared it first', () => {
+    assert.deepEqual(found(registryOf(ns('physics3d', 'physics3d'), ns('shapes', 'physics3d'))), ['shapes REGISTRY:HOOK_NAMESPACE_OWNED'])
+  })
+
+  it('does not take a name of Object.prototype for a framework namespace', () => {
+    assert.deepEqual(found(registryOf(ns('audio', 'constructor'))), [])
+  })
+
+  it('lets the package that owns a framework namespace declare it', () => {
+    assert.deepEqual(found(registryOf(ns('physics3d', 'physics3d'), ns('fx', 'engine'))), ['fx REGISTRY:HOOK_NAMESPACE_RESERVED'])
+  })
+
+  it('reports a preset that names no entry as REGISTRY:PRESET_UNKNOWN_MODULE', () => {
+    const registry = { ...registryOf(official('input')), presets: [{ name: 'default', modules: ['@gwenjs/input', '@gwenjs/audio'] }] }
+    const errors = contractApi().checkContract(registry)
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['default REGISTRY:PRESET_UNKNOWN_MODULE'])
+    assert.equal(errors[0].message, 'preset default lists @gwenjs/audio, which is not the npm package of an entry of registry.json')
+  })
+
+  it('reports a preset name used twice as REGISTRY:PRESET_DUPLICATE', () => {
+    const preset = { name: 'default', modules: ['@gwenjs/input'] }
+    const registry = { ...registryOf(official('input')), presets: [preset, preset] }
+    const errors = contractApi().checkContract(registry)
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['default REGISTRY:PRESET_DUPLICATE'])
+    assert.equal(errors[0].message, 'preset default is declared twice')
+  })
+
+  it('reports a version that is not a valid npm range as REGISTRY:VERSION_MISMATCH naming the entry', () => {
+    const { checkContract } = contractApi()
+    assert.deepEqual(checkContract(registryOf(official('input', { version: '^0.1.0' }), official('audio'))), [])
+    const errors = checkContract(registryOf(official('input', { version: 'not-a-range' })))
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['input REGISTRY:VERSION_MISMATCH'])
+    assert.equal(errors[0].message, 'input version "not-a-range" is not a valid npm range')
+  })
+})
+
+describe('pnpm validate with contract metadata', () => {
+  const dirs = []
+  after(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+  })
+  function scratchRepo(registryJson) {
+    const dir = mkdtempSync(join(tmpdir(), 'registry-contract-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'scripts'))
+    copyFileSync(join(root, 'scripts/validate.mjs'), join(dir, 'scripts/validate.mjs'))
+    copyFileSync(join(root, 'schema.json'), join(dir, 'schema.json'))
+    writeFileSync(join(dir, 'registry.json'), JSON.stringify(registryJson))
+    symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
+    return dir
+  }
+  const cliIn = async (dir, args = []) => {
+    try {
+      const { stdout, stderr } = await run(process.execPath, ['scripts/validate.mjs', ...args], { cwd: dir, env: isolatedEnv() })
+      return { code: 0, stdout, stderr }
+    } catch (error) {
+      return { code: error.code, stdout: error.stdout, stderr: error.stderr }
+    }
+  }
+  const audio = official('audio', { provides: ['audio'], hookNamespace: 'audio', starter: false })
+
+  it('accepts an entry that declares its contract and a preset that lists it', async () => {
+    const registryJson = { ...registryOf(audio), presets: [{ name: 'default', modules: ['@gwenjs/audio'] }] }
+    const result = await cliIn(scratchRepo(registryJson))
+    assert.equal(result.code, 0, result.stderr)
+    assert.match(result.stdout, /registry\.json is valid — 1 modules/)
+  })
+
+  it('exits 1 with REGISTRY:HOOK_NAMESPACE_DUPLICATE when two entries share a hookNamespace', async () => {
+    const result = await cliIn(scratchRepo(registryOf(audio, official('synth', { hookNamespace: 'audio' }))))
+    assert.equal(result.code, 1)
+    assert.ok(result.stderr.includes('synth: REGISTRY:HOOK_NAMESPACE_DUPLICATE synth declares hookNamespace "audio", which audio already declares'), result.stderr)
+  })
+
+  it('exits 1 with REGISTRY:HOOK_NAMESPACE_RESERVED when an entry declares a core namespace', async () => {
+    const result = await cliIn(scratchRepo(registryOf(official('audio', { hookNamespace: 'scene' }))))
+    assert.equal(result.code, 1)
+    assert.ok(result.stderr.includes('audio: REGISTRY:HOOK_NAMESPACE_RESERVED audio declares hookNamespace "scene", which is reserved by the core'), result.stderr)
+  })
+
+  it('exits 1 with REGISTRY:PRESET_UNKNOWN_MODULE when a preset lists no entry', async () => {
+    const result = await cliIn(scratchRepo({ ...registryOf(audio), presets: [{ name: 'default', modules: ['@gwenjs/input'] }] }))
+    assert.equal(result.code, 1)
+    assert.ok(
+      result.stderr.includes('default: REGISTRY:PRESET_UNKNOWN_MODULE preset default lists @gwenjs/input, which is not the npm package of an entry of registry.json'),
+      result.stderr,
+    )
+  })
+
+  it('exits 1 with REGISTRY:VERSION_MISMATCH when version is not an npm range', async () => {
+    const result = await cliIn(scratchRepo(registryOf({ ...audio, version: 'not-a-range' })))
+    assert.equal(result.code, 1)
+    assert.ok(result.stderr.includes('audio: REGISTRY:VERSION_MISMATCH audio version "not-a-range" is not a valid npm range'), result.stderr)
   })
 })
 
