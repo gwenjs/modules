@@ -18,6 +18,19 @@ const MONOREPO = 'gwenjs/gwen'
 /** The only official plugins published from the monorepo: every other one has its own repository. */
 const MONOREPO_PLUGINS = ['@gwenjs/physics2d', '@gwenjs/physics3d']
 
+/**
+ * Core hook namespaces, and the owner of each framework one. A COPY of the tables of the
+ * `@gwenjs/schema` package (runtime-hooks.ts): this repo does not depend on it, so a namespace
+ * added there needs the same edit here.
+ */
+const RESERVED_NAMESPACES = ['engine', 'entity', 'scene', 'plugin', 'actor', 'prefab', 'service']
+const FRAMEWORK_NAMESPACES = {
+  viewport: '@gwenjs/renderer-core',
+  camera: '@gwenjs/camera-core',
+  physics: '@gwenjs/physics-core',
+  physics3d: '@gwenjs/physics3d',
+}
+
 function read(file) {
   try {
     return JSON.parse(readFileSync(join(root, file), 'utf8'))
@@ -98,6 +111,47 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
         `${spec} gwen.extends is [${published.join(', ')}], registry.json says [${[...bases].sort().join(', ')}]`,
       ),
     )
+  }
+  return errors
+}
+
+/**
+ * Offline contract rules: `version` is an npm range, a `hookNamespace` is unique, never a core
+ * namespace and never the namespace of another framework package (its owner may declare it),
+ * every preset lists the npm package of an entry, and a preset name is used once.
+ * @param {{ modules: object[], presets?: { name: string, modules: string[] }[] }} registry
+ * @returns {{ entry: string, code: string, message: string }[]}
+ */
+export function checkContract(registry) {
+  const errors = []
+  const owners = new Map()
+  for (const entry of registry.modules) {
+    const report = (code, message) => errors.push({ entry: entry.name, ...fail(code, message) })
+    if (entry.version !== undefined && !semver.validRange(entry.version)) {
+      report('REGISTRY:VERSION_MISMATCH', `${entry.name} version "${entry.version}" is not a valid npm range`)
+    }
+    const ns = entry.hookNamespace
+    if (ns === undefined) continue
+    const owner = Object.hasOwn(FRAMEWORK_NAMESPACES, ns) ? FRAMEWORK_NAMESPACES[ns] : undefined
+    if (RESERVED_NAMESPACES.includes(ns)) {
+      report('REGISTRY:HOOK_NAMESPACE_RESERVED', `${entry.name} declares hookNamespace "${ns}", which is reserved by the core`)
+    } else if (owner !== undefined && owner !== entry.npm) {
+      report('REGISTRY:HOOK_NAMESPACE_OWNED', `${entry.name} declares hookNamespace "${ns}", which belongs to ${owner}`)
+    } else if (owners.has(ns)) {
+      report('REGISTRY:HOOK_NAMESPACE_DUPLICATE', `${entry.name} declares hookNamespace "${ns}", which ${owners.get(ns)} already declares`)
+    } else {
+      owners.set(ns, entry.name)
+    }
+  }
+  const npms = new Set(registry.modules.map((m) => m.npm))
+  const seen = new Set()
+  for (const preset of registry.presets ?? []) {
+    const report = (code, message) => errors.push({ entry: preset.name, ...fail(code, message) })
+    if (seen.has(preset.name)) report('REGISTRY:PRESET_DUPLICATE', `preset ${preset.name} is declared twice`)
+    seen.add(preset.name)
+    for (const npm of preset.modules.filter((n) => !npms.has(n))) {
+      report('REGISTRY:PRESET_UNKNOWN_MODULE', `preset ${preset.name} lists ${npm}, which is not the npm package of an entry of registry.json`)
+    }
   }
   return errors
 }
@@ -304,6 +358,14 @@ async function main() {
   if (relations.length > 0) {
     console.error(`\n  ✗ ${relations.length} extends error(s) in registry.json:\n`)
     for (const e of relations) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+
+  const contract = checkContract(registry)
+  if (contract.length > 0) {
+    console.error(`\n  ✗ ${contract.length} contract error(s) in registry.json:\n`)
+    for (const e of contract) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
     console.error()
     process.exit(1)
   }

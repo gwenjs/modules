@@ -1,6 +1,7 @@
 {
   "version": "1",
   "generatedAt": "2026-04-07T00:00:00.000Z",
+  "presets": [{ "name": "default", "modules": ["@gwenjs/input"] }],
   "modules": [
     {
       "name": "physics2d",
@@ -36,7 +37,10 @@
       "category": "Input",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["input", "player:0", "player:1", "player:2", "player:3"],
+      "hookNamespace": "input",
+      "version": "^0.1.0"
     },
     {
       "name": "renderer-html",
@@ -48,7 +52,10 @@
       "category": "Rendering",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["renderer:html", "renderer-html:extension"],
+      "requires": { "services": ["layerManager", "viewportManager", "transform:2d"], "optional": ["cameraManager"] },
+      "hookNamespace": "renderer-html"
     },
     {
       "name": "camera2d",
@@ -72,7 +79,9 @@
       "category": "Rendering",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["camera3d"],
+      "requires": { "plugins": ["camera-core"], "services": ["viewportManager"] }
     },
     {
       "name": "renderer-three",
@@ -84,7 +93,9 @@
       "category": "Rendering",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["renderer:three"],
+      "requires": { "services": ["layerManager", "transform:2d", "transform:3d"] }
     },
     {
       "name": "assets",
@@ -96,7 +107,9 @@
       "category": "Other",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["assets", "assets:extension"],
+      "hookNamespace": "assets"
     }
   ]
 }
