@@ -710,6 +710,20 @@ describe('pnpm validate with extends', () => {
     assert.match(result.stderr, /renderer-html: REGISTRY:PLUGIN_REPO_INVALID/)
   })
 
+  it('a physics entry may point at gwenjs/gwen', async () => {
+    for (const name of ['physics2d', 'physics3d']) {
+      const result = await cliIn(scratchRepo(registryOf(official(name, { repo: 'gwenjs/gwen' }))))
+      assert.equal(result.code, 0, result.stderr)
+      assert.match(result.stdout, /registry\.json is valid/)
+    }
+  })
+
+  it('a community entry may point at gwenjs/gwen', async () => {
+    const result = await cliIn(scratchRepo(registryOf(community('gwen-fx', { repo: 'gwenjs/gwen' }))))
+    assert.equal(result.code, 0, result.stderr)
+    assert.match(result.stdout, /registry\.json is valid/)
+  })
+
   it('reads the published gwen.extends through npm and exits 1 with REGISTRY:EXTENDS_MISMATCH', async () => {
     const requests = []
     const server = createServer((req, res) => {

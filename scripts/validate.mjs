@@ -15,6 +15,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const CORE_RANGE = '^1.0.0-alpha.0'
 /** Entries of this repo are published by the gwen monorepo: they carry no peer range. */
 const MONOREPO = 'gwenjs/gwen'
+/** The only official plugins published from the monorepo: every other one has its own repository. */
+const MONOREPO_PLUGINS = ['@gwenjs/physics2d', '@gwenjs/physics3d']
 
 function read(file) {
   try {
@@ -128,6 +130,21 @@ export function checkExtends(registry) {
     }
     return errors.map((e) => ({ entry: entry.name, ...e }))
   })
+}
+
+/**
+ * Offline: an official plugin lives in its own repository, not in the gwen monorepo,
+ * unless it is one of MONOREPO_PLUGINS.
+ * @param {{ modules: object[] }} registry
+ * @returns {{ entry: string, code: string, message: string }[]}
+ */
+export function checkPluginRepos(registry) {
+  return registry.modules
+    .filter((m) => m.type === 'official' && m.repo === MONOREPO && !MONOREPO_PLUGINS.includes(m.npm))
+    .map((m) => ({
+      entry: m.name,
+      ...fail('REGISTRY:PLUGIN_REPO_INVALID', `${m.name} points at ${MONOREPO}: an official plugin lives in its own repository`),
+    }))
 }
 
 /**
@@ -287,6 +304,14 @@ async function main() {
   if (relations.length > 0) {
     console.error(`\n  ✗ ${relations.length} extends error(s) in registry.json:\n`)
     for (const e of relations) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+
+  const repos = checkPluginRepos(registry)
+  if (repos.length > 0) {
+    console.error(`\n  ✗ ${repos.length} plugin repository error(s) in registry.json:\n`)
+    for (const e of repos) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
     console.error()
     process.exit(1)
   }
