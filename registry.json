@@ -85,6 +85,18 @@
       "type": "official",
       "deprecated": false,
       "compatibility": { "gwen": "^1.0.0-alpha.0" }
+    },
+    {
+      "name": "assets",
+      "displayName": "Assets",
+      "description": "Typed asset references loaded during the scene preload, cached per engine",
+      "npm": "@gwenjs/assets",
+      "repo": "gwenjs/assets",
+      "website": "https://gwenjs.github.io/assets/",
+      "category": "Other",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" }
     }
   ]
 }
