@@ -704,6 +704,12 @@ describe('pnpm validate with extends', () => {
     assert.match(result.stderr, /camera2d: REGISTRY:EXTENDS_OFFICIAL/)
   })
 
+  it('a plugin entry whose repo is gwenjs/gwen fails REGISTRY:PLUGIN_REPO_INVALID', async () => {
+    const result = await cliIn(scratchRepo(registryOf(official('renderer-html', { repo: 'gwenjs/gwen' }))))
+    assert.equal(result.code, 1, result.stderr)
+    assert.match(result.stderr, /renderer-html: REGISTRY:PLUGIN_REPO_INVALID/)
+  })
+
   it('reads the published gwen.extends through npm and exits 1 with REGISTRY:EXTENDS_MISMATCH', async () => {
     const requests = []
     const server = createServer((req, res) => {
