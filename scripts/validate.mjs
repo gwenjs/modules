@@ -112,6 +112,49 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
       ),
     )
   }
+  // The published `gwen` field is the contract the entry mirrors; an absent list is an empty one.
+  const gwen = manifest.gwen ?? {}
+  const lists = (value) => [...new Set(Array.isArray(value) ? value : [])].sort()
+  const contract = [
+    ['provides', gwen.provides, entry.provides],
+    ['requires.plugins', gwen.requires?.plugins, entry.requires?.plugins],
+    ['requires.services', gwen.requires?.services, entry.requires?.services],
+    ['requires.optional', gwen.requires?.optional, entry.requires?.optional],
+  ]
+  for (const [key, published, declared] of contract) {
+    if (JSON.stringify(lists(published)) !== JSON.stringify(lists(declared))) {
+      errors.push(
+        fail(
+          'REGISTRY:CONTRACT_MISMATCH',
+          `${spec} gwen.${key} is [${lists(published).join(', ')}], registry.json says [${lists(declared).join(', ')}]`,
+        ),
+      )
+    }
+  }
+  if (gwen.hookNamespace !== entry.hookNamespace) {
+    const show = (value) => (value === undefined ? 'none' : JSON.stringify(value))
+    errors.push(
+      fail(
+        'REGISTRY:CONTRACT_MISMATCH',
+        `${spec} gwen.hookNamespace is ${show(gwen.hookNamespace)}, registry.json says ${show(entry.hookNamespace)}`,
+      ),
+    )
+  }
+  // `version` is the npm range `gwen init` writes: the published version must satisfy it. An entry
+  // without one, a manifest without one and a range that is not one (checkContract reports it) are
+  // not compared. A stamped prerelease counts, as for the core range.
+  if (
+    semver.validRange(entry.version) &&
+    typeof manifest.version === 'string' &&
+    !semver.satisfies(manifest.version, entry.version, { includePrerelease: true })
+  ) {
+    errors.push(
+      fail(
+        'REGISTRY:VERSION_MISMATCH',
+        `${spec} version is ${manifest.version}, which does not satisfy registry.json version ${entry.version}`,
+      ),
+    )
+  }
   return errors
 }
 
