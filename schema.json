@@ -1,11 +1,33 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "names": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+  },
   "type": "object",
   "required": ["version", "generatedAt", "modules"],
   "additionalProperties": false,
   "properties": {
     "version": { "type": "string", "const": "1" },
     "generatedAt": { "type": "string", "format": "date-time" },
+    "presets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "modules"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9\\-]*$" },
+          "modules": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "npm package names of registry entries"
+          }
+        }
+      },
+      "description": "Named module sets `gwen init` can install"
+    },
     "modules": {
       "type": "array",
       "items": {
@@ -53,6 +75,33 @@
             "uniqueItems": true,
             "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9\\-]*$" },
             "description": "Registry names of the plugins this entry extends; only a community entry may declare it"
+          },
+          "provides": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Service keys the plugin provides: the gwen.provides of its package.json"
+          },
+          "requires": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "plugins": { "$ref": "#/definitions/names" },
+              "services": { "$ref": "#/definitions/names" },
+              "optional": { "$ref": "#/definitions/names" }
+            },
+            "description": "The gwen.requires of its package.json"
+          },
+          "hookNamespace": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "The gwen.hookNamespace of its package.json"
+          },
+          "starter": { "type": "boolean", "description": "Offered by gwen init" },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "description": "npm range gwen init writes for this module; checked against the published version"
           }
         }
       }
