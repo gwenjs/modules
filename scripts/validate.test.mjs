@@ -138,6 +138,7 @@ describe('registry.json', () => {
 describe('the renderer-three entry', () => {
   const entry = registry.modules.find((m) => m.name === 'renderer-three')
   const peers = { '@gwenjs/core': '^1.0.0-alpha.0', '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const gwen = { type: 'plugin', provides: ['renderer:three'], requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] } }
   const found = () => {
     assert.ok(entry, 'registry.json has a renderer-three entry')
     return entry
@@ -162,13 +163,13 @@ describe('the renderer-three entry', () => {
 
   it('is checked through the peer range of the package, like every other satellite', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
     assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/renderer-three'), context), [])
   })
 
   it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another core range', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' } }
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' }, gwen }
     const errors = checkEntry(found(), manifest, goodModule('@gwenjs/renderer-three'), context)
     assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
     assert.match(errors[0].message, /@gwenjs\/renderer-three@integration peer @gwenjs\/core is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
@@ -176,7 +177,7 @@ describe('the renderer-three entry', () => {
 
   it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
     const errors = checkEntry(found(), manifest, { isModule: true, name: 'renderer-three' }, context)
     assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
     assert.match(errors[0].message, /meta\.name is renderer-three, expected @gwenjs\/renderer-three/)
@@ -186,6 +187,7 @@ describe('the renderer-three entry', () => {
 describe('the assets entry', () => {
   const entry = registry.modules.find((m) => m.name === 'assets')
   const peers = { '@gwenjs/core': '^1.0.0-alpha.0', '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const gwen = { type: 'plugin', hookNamespace: 'assets', provides: ['assets', 'assets:extension'] }
   const found = () => {
     assert.ok(entry, 'registry.json has an assets entry')
     return entry
@@ -210,13 +212,13 @@ describe('the assets entry', () => {
 
   it('is checked through the peer range of the package, like every other satellite', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
     assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/assets'), context), [])
   })
 
   it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another core range', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' } }
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' }, gwen }
     const errors = checkEntry(found(), manifest, goodModule('@gwenjs/assets'), context)
     assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
     assert.match(errors[0].message, /@gwenjs\/assets@integration peer @gwenjs\/core is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
@@ -224,7 +226,7 @@ describe('the assets entry', () => {
 
   it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, peerDependencies: peers }
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
     const errors = checkEntry(found(), manifest, { isModule: true, name: 'assets' }, context)
     assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
     assert.match(errors[0].message, /meta\.name is assets, expected @gwenjs\/assets$/)
@@ -933,6 +935,123 @@ describe('checkContract', () => {
   })
 })
 
+describe('checkEntry contract', () => {
+  const peers = { peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' } }
+  const published = (gwen) => ({ ...withModuleEntry, ...peers, gwen: { type: 'plugin', ...gwen } })
+  const audio = official('audio', {
+    provides: ['audio'],
+    requires: { services: ['audioBus'], optional: ['assets'] },
+    hookNamespace: 'audio',
+  })
+  const same = { provides: ['audio'], requires: { services: ['audioBus'], optional: ['assets'] }, hookNamespace: 'audio' }
+  const ask = (entry, manifest) => mod.checkEntry(entry, manifest, goodModule(entry.npm), context)
+  const messages = (errors) => errors.map((e) => `${e.code} ${e.message}`)
+
+  it('accepts a package whose gwen field equals the entry, lists in any order', () => {
+    const wide = official('audio', { provides: ['audio:bus', 'audio'], requires: { services: ['b', 'a'] } })
+    assert.deepEqual(ask(audio, published(same)), [])
+    assert.deepEqual(ask(wide, published({ provides: ['audio', 'audio:bus'], requires: { services: ['a', 'b'] } })), [])
+    assert.deepEqual(codes(ask(wide, published({ provides: ['audio'], requires: { services: ['a', 'b'] } }))), ['REGISTRY:CONTRACT_MISMATCH'])
+  })
+
+  it('reports a published provides that differs as REGISTRY:CONTRACT_MISMATCH naming both lists', () => {
+    const errors = ask(audio, published({ ...same, provides: ['audio', 'audio:bus'] }))
+    assert.deepEqual(messages(errors), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.provides is [audio, audio:bus], registry.json says [audio]',
+    ])
+  })
+
+  it('reports each requires list that differs, one error per key', () => {
+    const errors = ask(audio, published({ ...same, requires: { plugins: ['camera-core'], services: [], optional: ['assets', 'cameraManager'] } }))
+    assert.deepEqual(messages(errors), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.requires.plugins is [camera-core], registry.json says []',
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.requires.services is [], registry.json says [audioBus]',
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.requires.optional is [assets, cameraManager], registry.json says [assets]',
+    ])
+  })
+
+  it('reports a published hookNamespace that differs, absent on either side included', () => {
+    assert.deepEqual(messages(ask(audio, published({ ...same, hookNamespace: 'sound' }))), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.hookNamespace is "sound", registry.json says "audio"',
+    ])
+    assert.deepEqual(messages(ask(audio, published({ ...same, hookNamespace: undefined }))), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.hookNamespace is none, registry.json says "audio"',
+    ])
+    assert.deepEqual(messages(ask(official('audio'), published({ hookNamespace: 'audio' }))), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.hookNamespace is "audio", registry.json says none',
+    ])
+  })
+
+  it('reads a service listed twice in the published list as once', () => {
+    assert.deepEqual(ask(audio, published({ ...same, provides: ['audio', 'audio'] })), [])
+    assert.deepEqual(codes(ask(audio, published({ ...same, provides: ['audio', 'audio:bus', 'audio:bus'] }))), ['REGISTRY:CONTRACT_MISMATCH'])
+  })
+
+  it('reads a published field that is not an array as no list', () => {
+    const listed = official('audio', { provides: ['audio'] })
+    for (const bad of ['audio', { a: 1 }]) {
+      assert.deepEqual(ask(official('audio'), published({ provides: bad })), [], JSON.stringify(bad))
+      assert.deepEqual(messages(ask(listed, published({ provides: bad }))), [
+        'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.provides is [], registry.json says [audio]',
+      ])
+    }
+  })
+
+  it('compares the items of a list, not their joined text', () => {
+    const split = official('audio', { provides: ['a', 'b'] })
+    assert.deepEqual(messages(ask(split, published({ provides: ['a,b'] }))), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.provides is [a,b], registry.json says [a, b]',
+    ])
+    assert.deepEqual(codes(ask(official('audio', { provides: ['a,b'] }), published({ provides: ['a', 'b'] }))), ['REGISTRY:CONTRACT_MISMATCH'])
+  })
+
+  it('reads an absent field on either side as no contract', () => {
+    assert.deepEqual(ask(official('audio'), { ...withModuleEntry, ...peers }), [])
+    assert.deepEqual(codes(ask(audio, { ...withModuleEntry, ...peers })), [
+      'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:CONTRACT_MISMATCH',
+    ])
+    assert.deepEqual(codes(ask(official('audio'), published({ provides: ['audio'] }))), ['REGISTRY:CONTRACT_MISMATCH'])
+  })
+
+  it('reports a published version outside the entry range as REGISTRY:VERSION_MISMATCH naming both', () => {
+    const ranged = official('audio', { ...same, version: '^1.0.0' })
+    assert.deepEqual(ask(ranged, { ...published(same), version: '1.4.0' }), [])
+    assert.deepEqual(messages(ask(ranged, { ...published(same), version: '2.0.0' })), [
+      'REGISTRY:VERSION_MISMATCH @gwenjs/audio@integration version is 2.0.0, which does not satisfy registry.json version ^1.0.0',
+    ])
+    // No version on the entry: nothing to compare. No version in the manifest, or a range that is
+    // not one (the offline check reports it): no second error from here.
+    assert.deepEqual(ask(audio, { ...published(same), version: '9.9.9' }), [])
+    assert.deepEqual(ask(ranged, published(same)), [])
+    assert.deepEqual(ask(official('audio', { ...same, version: 'not-a-range' }), { ...published(same), version: '2.0.0' }), [])
+  })
+
+  it('accepts a prerelease published version for a range written without a prerelease', () => {
+    const ranged = (range) => official('audio', { ...same, version: range })
+    const stamped = { ...published(same), version: '1.1.0-integration.1' }
+    assert.deepEqual(ask(ranged('^1.0.0'), stamped), [])
+    assert.deepEqual(messages(ask(ranged('^2.0.0'), stamped)), [
+      'REGISTRY:VERSION_MISMATCH @gwenjs/audio@integration version is 1.1.0-integration.1, which does not satisfy registry.json version ^2.0.0',
+    ])
+  })
+})
+
+describe('checkResolution contract', () => {
+  it('reports a drift under the name of its entry', async () => {
+    const resolver = {
+      manifest: async (spec) => ({
+        ...withModuleEntry,
+        peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' },
+        gwen: spec.startsWith('@gwenjs/audio@') ? { type: 'plugin', provides: ['audio', 'audio:bus'] } : { type: 'plugin' },
+      }),
+      loadModules: async (entries) => Object.fromEntries(entries.map((e) => [e.npm, goodModule(e.npm)])),
+    }
+    const registry = registryOf(official('audio', { provides: ['audio'] }), official('input'))
+    const errors = await mod.checkResolution(registry, { ...context, resolver })
+    assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['audio REGISTRY:CONTRACT_MISMATCH'])
+  })
+})
+
 describe('pnpm validate with contract metadata', () => {
   const dirs = []
   after(() => {
@@ -990,6 +1109,55 @@ describe('pnpm validate with contract metadata', () => {
     const result = await cliIn(scratchRepo(registryOf({ ...audio, version: 'not-a-range' })))
     assert.equal(result.code, 1)
     assert.ok(result.stderr.includes('audio: REGISTRY:VERSION_MISMATCH audio version "not-a-range" is not a valid npm range'), result.stderr)
+  })
+
+  /** A local npm registry that answers every package with `published`; `use` runs while it listens. */
+  async function withRegistry(published, use) {
+    const server = createServer((req, res) => {
+      const name = decodeURIComponent((req.url ?? '').slice(1))
+      const version = { name, version: '1.0.0', peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' }, ...published }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ name, 'dist-tags': { integration: '1.0.0' }, versions: { '1.0.0': version } }))
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      return await use(`http://127.0.0.1:${server.address().port}/`)
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+  }
+
+  it('reads the published gwen field through npm and exits 1 with REGISTRY:CONTRACT_MISMATCH', async () => {
+    const gwen = { type: 'plugin', hookNamespace: 'audio', provides: ['audio', 'audio:bus'] }
+    await withRegistry({ gwen }, async (url) => {
+      const result = await cliIn(scratchRepo(registryOf(audio)), ['--tag', 'integration', '--registry', url])
+      assert.equal(result.code, 1)
+      assert.ok(result.stderr.includes('audio: REGISTRY:CONTRACT_MISMATCH @gwenjs/audio@integration gwen.provides is [audio, audio:bus], registry.json says [audio]'), result.stderr)
+    })
+  })
+
+  it('reads the published version through npm and exits 1 with REGISTRY:VERSION_MISMATCH', async () => {
+    const gwen = { type: 'plugin', hookNamespace: 'audio', provides: ['audio'] }
+    await withRegistry({ gwen }, async (url) => {
+      const result = await cliIn(scratchRepo(registryOf({ ...audio, version: '^2.0.0' })), ['--tag', 'integration', '--registry', url])
+      assert.equal(result.code, 1)
+      assert.ok(
+        result.stderr.includes('audio: REGISTRY:VERSION_MISMATCH @gwenjs/audio@integration version is 1.0.0, which does not satisfy registry.json version ^2.0.0'),
+        result.stderr,
+      )
+      assert.doesNotMatch(result.stderr, /REGISTRY:CONTRACT_MISMATCH/)
+    })
+  })
+})
+
+describe('contract metadata in the contributing guides', () => {
+  it('documents the fields and the checks in both contributing guides', () => {
+    for (const file of ['.github/CONTRIBUTING.md', 'docs/contributing.md']) {
+      const text = readFileSync(join(root, file), 'utf8')
+      for (const word of ['provides', 'requires', 'hookNamespace', 'starter', 'presets', 'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:VERSION_MISMATCH', 'REGISTRY:PRESET_DUPLICATE']) {
+        assert.ok(text.includes(word), `${file} names ${word}`)
+      }
+    }
   })
 })
 
