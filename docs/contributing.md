@@ -54,6 +54,17 @@ package lists the same plugins by npm name in the `gwen.extends` field of its `p
 `pnpm validate` rejects a name that is not an entry, an `official` entry that extends, and a
 loop; with `--tag` or `--registry` it also compares the published `gwen.extends` with this list.
 
+**Contract metadata (optional):** `provides`, `requires` (`plugins`, `services`, `optional`) and
+`hookNamespace` mirror the `gwen` field of the package's `package.json`; `version` is the npm range
+written for the module; `starter` marks a module offered at init; the root `presets` array names sets
+of entries by npm package. `pnpm validate` rejects a `hookNamespace` that two entries share
+(`REGISTRY:HOOK_NAMESPACE_DUPLICATE`), a core namespace, a framework namespace declared by an entry
+other than its owner, a `version` that is not an npm range (`REGISTRY:VERSION_MISMATCH`), a preset
+that lists a package which is not an entry and a preset name used twice
+(`REGISTRY:PRESET_DUPLICATE`); with `--tag` or `--registry` it also compares the published `provides`,
+`requires` and `hookNamespace` with the entry (`REGISTRY:CONTRACT_MISMATCH`) and the published
+version with `version` (`REGISTRY:VERSION_MISMATCH`).
+
 ## Pull Request Checklist
 
 - [ ] Entry is added at the end of the `modules` array
