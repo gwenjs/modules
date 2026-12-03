@@ -64,13 +64,14 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the eight official plugins with their npm names and categories', () => {
+  it('lists the nine official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'assets @gwenjs/assets Other',
       'camera2d @gwenjs/camera2d Rendering',
       'camera3d @gwenjs/camera3d Rendering',
       'input @gwenjs/input Input',
+      'inspector @gwenjs/inspector Debug',
       'physics2d @gwenjs/physics2d Physics',
       'physics3d @gwenjs/physics3d Physics',
       'renderer-html @gwenjs/renderer-html Rendering',
@@ -89,11 +90,12 @@ describe('registry.json', () => {
       camera2d: 'gwenjs/camera2D',
       camera3d: 'gwenjs/camera3D',
       'renderer-three': 'gwenjs/renderer-three',
+      inspector: 'gwenjs/inspector',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 8)
+    assert.equal(registry.modules.length, 9)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
 
@@ -128,6 +130,7 @@ describe('registry.json', () => {
         requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] },
       },
       assets: { provides: ['assets', 'assets:extension'], hookNamespace: 'assets' },
+      inspector: { requires: { services: ['introspection'] } },
     })
   })
 
@@ -234,6 +237,65 @@ describe('the assets entry', () => {
     const errors = checkEntry(found(), manifest, { isModule: true, name: 'assets' }, context)
     assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
     assert.match(errors[0].message, /meta\.name is assets, expected @gwenjs\/assets$/)
+  })
+})
+
+describe('the inspector entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'inspector')
+  const peers = { '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const gwen = { type: 'plugin', requires: { services: ['introspection'] } }
+  const found = () => {
+    assert.ok(entry, 'registry.json has an inspector entry')
+    return entry
+  }
+
+  it('declares the fields of the ticket', () => {
+    assert.deepEqual(found(), {
+      name: 'inspector',
+      displayName: 'Inspector',
+      description: 'Read-only dev-time inspector: scene, systems, plugins, services and hooks in a toggleable panel',
+      npm: '@gwenjs/inspector',
+      repo: 'gwenjs/inspector',
+      website: 'https://github.com/gwenjs/inspector',
+      category: 'Debug',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+      requires: { services: ['introspection'] },
+    })
+  })
+
+  it('is checked through its kit peer, which is the only range it peers on', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context), [])
+  })
+
+  it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another kit range', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/kit': '^0.2.2' }, gwen }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/inspector@integration peer @gwenjs\/kit is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
+  })
+
+  it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    const errors = checkEntry(found(), manifest, { isModule: true, name: 'inspector' }, context)
+    assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
+    assert.match(errors[0].message, /meta\.name is inspector, expected @gwenjs\/inspector$/)
+  })
+
+  it('is reported as REGISTRY:CONTRACT_MISMATCH when the package requires another service', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen: { ...gwen, requires: { services: ['layerManager'] } } }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:CONTRACT_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration gwen.requires.services is [layerManager], registry.json says [introspection]',
+    )
   })
 })
 
