@@ -17,6 +17,8 @@ export const CORE_RANGE = '^1.0.0-alpha.0'
 const MONOREPO = 'gwenjs/gwen'
 /** The only official plugins published from the monorepo: every other one has its own repository. */
 const MONOREPO_PLUGINS = ['@gwenjs/physics2d', '@gwenjs/physics3d']
+/** Official plugins that peer on `@gwenjs/kit` instead of `@gwenjs/core` (an explicit list, no inference). */
+const KIT_PEER_PLUGINS = ['@gwenjs/inspector']
 
 /**
  * Core hook namespaces, and the owner of each framework one. A COPY of the tables of the
@@ -93,14 +95,15 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
         ),
       )
     }
-  } else if (manifest.peerDependencies?.['@gwenjs/core'] !== expected) {
-    const peer = manifest.peerDependencies?.['@gwenjs/core']
-    errors.push(
-      fail(
-        'REGISTRY:COMPAT_RANGE_MISMATCH',
-        `${spec} peer @gwenjs/core is ${peer}, registry.json says ${expected}`,
-      ),
-    )
+  } else {
+    const peerName =
+      entry.type === 'official' && KIT_PEER_PLUGINS.includes(entry.npm) ? '@gwenjs/kit' : '@gwenjs/core'
+    const peer = manifest.peerDependencies?.[peerName]
+    if (peer !== expected) {
+      errors.push(
+        fail('REGISTRY:COMPAT_RANGE_MISMATCH', `${spec} peer ${peerName} is ${peer}, registry.json says ${expected}`),
+      )
+    }
   }
   // The published `gwen.extends` (npm names) is the list the entry declares by registry name.
   const published = [...(Array.isArray(manifest.gwen?.extends) ? manifest.gwen.extends : [])].sort()
