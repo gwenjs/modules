@@ -126,6 +126,20 @@
       "deprecated": false,
       "compatibility": { "gwen": "^1.0.0-alpha.0" },
       "requires": { "services": ["introspection"] }
+    },
+    {
+      "name": "audio",
+      "displayName": "Audio",
+      "description": "Buses, playback and 2D/3D spatialisation on Web Audio",
+      "npm": "@gwenjs/audio",
+      "repo": "gwenjs/audio",
+      "website": "https://github.com/gwenjs/audio",
+      "category": "Audio",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["audio"],
+      "requires": { "optional": ["assets", "cameraManager", "screenService", "viewportManager"] }
     }
   ]
 }
