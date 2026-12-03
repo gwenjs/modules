@@ -64,10 +64,11 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the nine official plugins with their npm names and categories', () => {
+  it('lists the ten official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'assets @gwenjs/assets Other',
+      'audio @gwenjs/audio Audio',
       'camera2d @gwenjs/camera2d Rendering',
       'camera3d @gwenjs/camera3d Rendering',
       'input @gwenjs/input Input',
@@ -91,11 +92,12 @@ describe('registry.json', () => {
       camera3d: 'gwenjs/camera3D',
       'renderer-three': 'gwenjs/renderer-three',
       inspector: 'gwenjs/inspector',
+      audio: 'gwenjs/audio',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 9)
+    assert.equal(registry.modules.length, 10)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
 
@@ -131,6 +133,10 @@ describe('registry.json', () => {
       },
       assets: { provides: ['assets', 'assets:extension'], hookNamespace: 'assets' },
       inspector: { requires: { services: ['introspection'] } },
+      audio: {
+        provides: ['audio'],
+        requires: { optional: ['assets', 'cameraManager', 'screenService', 'viewportManager'] },
+      },
     })
   })
 
@@ -295,6 +301,71 @@ describe('the inspector entry', () => {
     assert.equal(
       errors[0].message,
       '@gwenjs/inspector@integration gwen.requires.services is [layerManager], registry.json says [introspection]',
+    )
+  })
+})
+
+describe('the audio entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'audio')
+  const peers = { '@gwenjs/core': '^1.0.0-alpha.0', '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const optional = ['assets', 'cameraManager', 'screenService', 'viewportManager']
+  const gwen = { type: 'plugin', provides: ['audio'], requires: { optional } }
+  const found = () => {
+    assert.ok(entry, 'registry.json has an audio entry')
+    return entry
+  }
+
+  it('declares the fields of the ticket', () => {
+    assert.deepEqual(found(), {
+      name: 'audio',
+      displayName: 'Audio',
+      description: 'Buses, playback and 2D/3D spatialisation on Web Audio',
+      npm: '@gwenjs/audio',
+      repo: 'gwenjs/audio',
+      website: 'https://github.com/gwenjs/audio',
+      category: 'Audio',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+      provides: ['audio'],
+      requires: { optional },
+    })
+  })
+
+  it('is checked through the core peer of the package, not the kit allow-list', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context), [])
+  })
+
+  it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another core range', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' }, gwen }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/audio@integration peer @gwenjs\/core is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
+  })
+
+  it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    const errors = checkEntry(found(), manifest, { isModule: true, name: 'audio' }, context)
+    assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
+    assert.match(errors[0].message, /meta\.name is audio, expected @gwenjs\/audio$/)
+  })
+
+  it('is reported as REGISTRY:CONTRACT_MISMATCH when the package drops an optional service', () => {
+    const { checkEntry } = api()
+    const manifest = {
+      ...withModuleEntry,
+      peerDependencies: peers,
+      gwen: { ...gwen, requires: { optional: ['assets', 'cameraManager', 'screenService'] } },
+    }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:CONTRACT_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/audio@integration gwen.requires.optional is [assets, cameraManager, screenService], registry.json says [assets, cameraManager, screenService, viewportManager]',
     )
   })
 })
