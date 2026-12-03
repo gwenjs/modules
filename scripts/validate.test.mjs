@@ -312,6 +312,76 @@ describe('checkEntry', () => {
   })
 })
 
+describe('checkEntry kit-peer plugins', () => {
+  const inspectorEntry = {
+    name: 'inspector',
+    npm: '@gwenjs/inspector',
+    repo: 'gwenjs/inspector',
+    type: 'official',
+    compatibility: { gwen: '^1.0.0-alpha.0' },
+  }
+  const withPeers = (peerDependencies) => ({ ...withModuleEntry, peerDependencies })
+
+  it('an official inspector whose kit peer equals compatibility.gwen passes without a core peer', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' })
+    assert.deepEqual(checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context), [])
+  })
+
+  it('an official inspector whose kit peer is on another range is reported on @gwenjs/kit', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/kit': '^0.2.2' })
+    const errors = checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/kit is ^0.2.2, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('an official inspector without a kit peer is reported even when it has a matching core peer', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/core': '^1.0.0-alpha.0' })
+    const errors = checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/kit is undefined, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('the range compared is the one of the entry', () => {
+    const { checkEntry } = api()
+    const entry = { ...inspectorEntry, compatibility: { gwen: '^1.0.0-beta.1' } }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-beta.1' })
+    assert.deepEqual(checkEntry(entry, manifest, goodModule(entry.npm), context), [])
+  })
+
+  it('an official plugin outside the list with only a kit peer is still reported on @gwenjs/core', () => {
+    const { checkEntry } = api()
+    const entry = { ...satelliteEntry, type: 'official' }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0' })
+    const errors = checkEntry(entry, manifest, goodModule(entry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/input@integration peer @gwenjs/core is undefined, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('a community entry named @gwenjs/inspector with only a kit peer is still reported on @gwenjs/core', () => {
+    const { checkEntry } = api()
+    const entry = { ...inspectorEntry, type: 'community' }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0' })
+    const errors = checkEntry(entry, manifest, goodModule(entry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/core is undefined, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+})
+
 describe('checkResolution', () => {
   it('reports each error under the name of its entry and asks for the tag it was given', async () => {
     const { checkResolution } = api()
