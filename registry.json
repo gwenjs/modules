@@ -113,6 +113,19 @@
       "compatibility": { "gwen": "^1.0.0-alpha.0" },
       "provides": ["assets", "assets:extension"],
       "hookNamespace": "assets"
+    },
+    {
+      "name": "inspector",
+      "displayName": "Inspector",
+      "description": "Read-only dev-time inspector: scene, systems, plugins, services and hooks in a toggleable panel",
+      "npm": "@gwenjs/inspector",
+      "repo": "gwenjs/inspector",
+      "website": "https://github.com/gwenjs/inspector",
+      "category": "Debug",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "requires": { "services": ["introspection"] }
     }
   ]
 }
