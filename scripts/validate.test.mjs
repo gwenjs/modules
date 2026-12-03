@@ -64,13 +64,15 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the eight official plugins with their npm names and categories', () => {
+  it('lists the ten official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'assets @gwenjs/assets Other',
+      'audio @gwenjs/audio Audio',
       'camera2d @gwenjs/camera2d Rendering',
       'camera3d @gwenjs/camera3d Rendering',
       'input @gwenjs/input Input',
+      'inspector @gwenjs/inspector Debug',
       'physics2d @gwenjs/physics2d Physics',
       'physics3d @gwenjs/physics3d Physics',
       'renderer-html @gwenjs/renderer-html Rendering',
@@ -89,11 +91,13 @@ describe('registry.json', () => {
       camera2d: 'gwenjs/camera2D',
       camera3d: 'gwenjs/camera3D',
       'renderer-three': 'gwenjs/renderer-three',
+      inspector: 'gwenjs/inspector',
+      audio: 'gwenjs/audio',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 8)
+    assert.equal(registry.modules.length, 10)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
 
@@ -117,13 +121,22 @@ describe('registry.json', () => {
         requires: { services: ['layerManager', 'viewportManager', 'transform:2d'], optional: ['cameraManager'] },
         hookNamespace: 'renderer-html',
       },
-      camera2d: {},
+      camera2d: {
+        provides: ['camera2d:extension'],
+        requires: { plugins: ['camera-core'], optional: ['layerManager'] },
+        hookNamespace: 'camera2d',
+      },
       camera3d: { provides: ['camera3d'], requires: { plugins: ['camera-core'], services: ['viewportManager'] } },
       'renderer-three': {
         provides: ['renderer:three'],
         requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] },
       },
       assets: { provides: ['assets', 'assets:extension'], hookNamespace: 'assets' },
+      inspector: { requires: { services: ['introspection'] } },
+      audio: {
+        provides: ['audio'],
+        requires: { optional: ['assets', 'cameraManager', 'screenService', 'viewportManager'] },
+      },
     })
   })
 
@@ -233,6 +246,130 @@ describe('the assets entry', () => {
   })
 })
 
+describe('the inspector entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'inspector')
+  const peers = { '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const gwen = { type: 'plugin', requires: { services: ['introspection'] } }
+  const found = () => {
+    assert.ok(entry, 'registry.json has an inspector entry')
+    return entry
+  }
+
+  it('declares the fields of the ticket', () => {
+    assert.deepEqual(found(), {
+      name: 'inspector',
+      displayName: 'Inspector',
+      description: 'Read-only dev-time inspector: scene, systems, plugins, services and hooks in a toggleable panel',
+      npm: '@gwenjs/inspector',
+      repo: 'gwenjs/inspector',
+      website: 'https://github.com/gwenjs/inspector',
+      category: 'Debug',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+      requires: { services: ['introspection'] },
+    })
+  })
+
+  it('is checked through its kit peer, which is the only range it peers on', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context), [])
+  })
+
+  it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another kit range', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/kit': '^0.2.2' }, gwen }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/inspector@integration peer @gwenjs\/kit is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
+  })
+
+  it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    const errors = checkEntry(found(), manifest, { isModule: true, name: 'inspector' }, context)
+    assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
+    assert.match(errors[0].message, /meta\.name is inspector, expected @gwenjs\/inspector$/)
+  })
+
+  it('is reported as REGISTRY:CONTRACT_MISMATCH when the package requires another service', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen: { ...gwen, requires: { services: ['layerManager'] } } }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/inspector'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:CONTRACT_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration gwen.requires.services is [layerManager], registry.json says [introspection]',
+    )
+  })
+})
+
+describe('the audio entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'audio')
+  const peers = { '@gwenjs/core': '^1.0.0-alpha.0', '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }
+  const optional = ['assets', 'cameraManager', 'screenService', 'viewportManager']
+  const gwen = { type: 'plugin', provides: ['audio'], requires: { optional } }
+  const found = () => {
+    assert.ok(entry, 'registry.json has an audio entry')
+    return entry
+  }
+
+  it('declares the fields of the ticket', () => {
+    assert.deepEqual(found(), {
+      name: 'audio',
+      displayName: 'Audio',
+      description: 'Buses, playback and 2D/3D spatialisation on Web Audio',
+      npm: '@gwenjs/audio',
+      repo: 'gwenjs/audio',
+      website: 'https://github.com/gwenjs/audio',
+      category: 'Audio',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+      provides: ['audio'],
+      requires: { optional },
+    })
+  })
+
+  it('is checked through the core peer of the package, not the kit allow-list', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    assert.deepEqual(checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context), [])
+  })
+
+  it('is reported as REGISTRY:COMPAT_RANGE_MISMATCH when the package peers on another core range', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: { ...peers, '@gwenjs/core': '^0.2.2' }, gwen }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.match(errors[0].message, /@gwenjs\/audio@integration peer @gwenjs\/core is \^0\.2\.2, registry\.json says \^1\.0\.0-alpha\.0/)
+  })
+
+  it('is reported as REGISTRY:MODULE_NAME_MISMATCH when meta.name is not the npm name', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen }
+    const errors = checkEntry(found(), manifest, { isModule: true, name: 'audio' }, context)
+    assert.deepEqual(codes(errors), ['REGISTRY:MODULE_NAME_MISMATCH'])
+    assert.match(errors[0].message, /meta\.name is audio, expected @gwenjs\/audio$/)
+  })
+
+  it('is reported as REGISTRY:CONTRACT_MISMATCH when the package drops an optional service', () => {
+    const { checkEntry } = api()
+    const manifest = {
+      ...withModuleEntry,
+      peerDependencies: peers,
+      gwen: { ...gwen, requires: { optional: ['assets', 'cameraManager', 'screenService'] } },
+    }
+    const errors = checkEntry(found(), manifest, goodModule('@gwenjs/audio'), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:CONTRACT_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/audio@integration gwen.requires.optional is [assets, cameraManager, screenService], registry.json says [assets, cameraManager, screenService, viewportManager]',
+    )
+  })
+})
+
 describe('checkEntry', () => {
   it('an entry without ./module is reported with the module-entry code', () => {
     const { checkEntry } = api()
@@ -309,6 +446,76 @@ describe('checkEntry', () => {
     const errors = checkEntry(satelliteEntry, undefined, undefined, context)
     assert.deepEqual(codes(errors), ['REGISTRY:PACKAGE_NOT_FOUND'])
     assert.equal(errors[0].message, `@gwenjs/input@integration is not on ${REGISTRY_URL}`)
+  })
+})
+
+describe('checkEntry kit-peer plugins', () => {
+  const inspectorEntry = {
+    name: 'inspector',
+    npm: '@gwenjs/inspector',
+    repo: 'gwenjs/inspector',
+    type: 'official',
+    compatibility: { gwen: '^1.0.0-alpha.0' },
+  }
+  const withPeers = (peerDependencies) => ({ ...withModuleEntry, peerDependencies })
+
+  it('an official inspector whose kit peer equals compatibility.gwen passes without a core peer', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' })
+    assert.deepEqual(checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context), [])
+  })
+
+  it('an official inspector whose kit peer is on another range is reported on @gwenjs/kit', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/kit': '^0.2.2' })
+    const errors = checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/kit is ^0.2.2, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('an official inspector without a kit peer is reported even when it has a matching core peer', () => {
+    const { checkEntry } = api()
+    const manifest = withPeers({ '@gwenjs/core': '^1.0.0-alpha.0' })
+    const errors = checkEntry(inspectorEntry, manifest, goodModule(inspectorEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/kit is undefined, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('the range compared is the one of the entry', () => {
+    const { checkEntry } = api()
+    const entry = { ...inspectorEntry, compatibility: { gwen: '^1.0.0-beta.1' } }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-beta.1' })
+    assert.deepEqual(checkEntry(entry, manifest, goodModule(entry.npm), context), [])
+  })
+
+  it('an official plugin outside the list with only a kit peer is still reported on @gwenjs/core', () => {
+    const { checkEntry } = api()
+    const entry = { ...satelliteEntry, type: 'official' }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0' })
+    const errors = checkEntry(entry, manifest, goodModule(entry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/input@integration peer @gwenjs/core is undefined, registry.json says ^1.0.0-alpha.0',
+    )
+  })
+
+  it('a community entry named @gwenjs/inspector with only a kit peer is still reported on @gwenjs/core', () => {
+    const { checkEntry } = api()
+    const entry = { ...inspectorEntry, type: 'community' }
+    const manifest = withPeers({ '@gwenjs/kit': '^1.0.0-alpha.0' })
+    const errors = checkEntry(entry, manifest, goodModule(entry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/inspector@integration peer @gwenjs/core is undefined, registry.json says ^1.0.0-alpha.0',
+    )
   })
 })
 
