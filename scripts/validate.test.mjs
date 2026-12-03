@@ -117,7 +117,11 @@ describe('registry.json', () => {
         requires: { services: ['layerManager', 'viewportManager', 'transform:2d'], optional: ['cameraManager'] },
         hookNamespace: 'renderer-html',
       },
-      camera2d: {},
+      camera2d: {
+        provides: ['camera2d:extension'],
+        requires: { plugins: ['camera-core'], optional: ['layerManager'] },
+        hookNamespace: 'camera2d',
+      },
       camera3d: { provides: ['camera3d'], requires: { plugins: ['camera-core'], services: ['viewportManager'] } },
       'renderer-three': {
         provides: ['renderer:three'],
