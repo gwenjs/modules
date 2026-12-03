@@ -67,7 +67,10 @@
       "category": "Rendering",
       "type": "official",
       "deprecated": false,
-      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["camera2d:extension"],
+      "requires": { "plugins": ["camera-core"], "optional": ["layerManager"] },
+      "hookNamespace": "camera2d"
     },
     {
       "name": "camera3d",
