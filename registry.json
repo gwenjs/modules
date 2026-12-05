@@ -84,7 +84,8 @@
       "deprecated": false,
       "compatibility": { "gwen": "^1.0.0-alpha.0" },
       "provides": ["camera3d"],
-      "requires": { "plugins": ["camera-core"], "services": ["viewportManager"] }
+      "requires": { "plugins": ["camera-core"], "services": ["viewportManager"] },
+      "hookNamespace": "camera3d"
     },
     {
       "name": "renderer-three",
