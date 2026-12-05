@@ -126,7 +126,11 @@ describe('registry.json', () => {
         requires: { plugins: ['camera-core'], optional: ['layerManager'] },
         hookNamespace: 'camera2d',
       },
-      camera3d: { provides: ['camera3d'], requires: { plugins: ['camera-core'], services: ['viewportManager'] } },
+      camera3d: {
+        provides: ['camera3d'],
+        requires: { plugins: ['camera-core'], services: ['viewportManager'] },
+        hookNamespace: 'camera3d',
+      },
       'renderer-three': {
         provides: ['renderer:three'],
         requires: { services: ['layerManager', 'transform:2d', 'transform:3d'] },
