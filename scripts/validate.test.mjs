@@ -391,23 +391,43 @@ describe('checkEntry', () => {
 
   it('a monorepo entry with ^1.0.0-alpha.3 passes', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, dependencies: { '@gwenjs/core': '^1.0.0-alpha.3' } }
+    const manifest = { ...withModuleEntry, peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.3' } }
     assert.deepEqual(checkEntry(monorepoEntry, manifest, goodModule(monorepoEntry.npm), context), [])
   })
 
   it('a monorepo entry stamped by the stack harness passes', () => {
     const { checkEntry } = api()
     const range = '^1.0.0-integration.20261201082923.gd69acf0'
-    const manifest = { ...withModuleEntry, dependencies: { '@gwenjs/core': range } }
+    const manifest = { ...withModuleEntry, peerDependencies: { '@gwenjs/core': range } }
     assert.deepEqual(checkEntry(monorepoEntry, manifest, goodModule(monorepoEntry.npm), context), [])
   })
 
-  it('a monorepo entry with ^0.2.2 is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
+  it('a monorepo entry with a core peer ^0.2.2 is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
     const { checkEntry } = api()
-    const manifest = { ...withModuleEntry, dependencies: { '@gwenjs/core': '^0.2.2' } }
+    const manifest = { ...withModuleEntry, peerDependencies: { '@gwenjs/core': '^0.2.2' } }
     const errors = checkEntry(monorepoEntry, manifest, goodModule(monorepoEntry.npm), context)
     assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
-    assert.match(errors[0].message, /\^0\.2\.2/)
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/physics2d@integration depends on @gwenjs/core ^0.2.2, which does not satisfy ^1.0.0-alpha.0',
+    )
+  })
+
+  it('a monorepo entry with no core range at all is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
+    const { checkEntry } = api()
+    const errors = checkEntry(monorepoEntry, { ...withModuleEntry }, goodModule(monorepoEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    assert.equal(
+      errors[0].message,
+      '@gwenjs/physics2d@integration depends on @gwenjs/core undefined, which does not satisfy ^1.0.0-alpha.0',
+    )
+  })
+
+  it('a monorepo entry that only lists core in dependencies is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
+    const { checkEntry } = api()
+    const manifest = { ...withModuleEntry, dependencies: { '@gwenjs/core': '^1.0.0-alpha.3' } }
+    const errors = checkEntry(monorepoEntry, manifest, goodModule(monorepoEntry.npm), context)
+    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
   })
 
   it('a monorepo entry that does not depend on @gwenjs/core is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
@@ -531,7 +551,7 @@ describe('checkResolution', () => {
       async manifest(spec) {
         asked.push(spec)
         if (spec.startsWith('@gwenjs/input@')) return undefined
-        return { ...withModuleEntry, dependencies: { '@gwenjs/core': '^0.2.2' } }
+        return { ...withModuleEntry, peerDependencies: { '@gwenjs/core': '^0.2.2' } }
       },
       async loadModules(entries, tag) {
         asked.push(`load ${entries.map((e) => e.npm).join(',')} ${tag}`)
@@ -562,6 +582,65 @@ describe('checkResolution', () => {
     const errors = await checkResolution({ modules: [satelliteEntry] }, { ...context, resolver })
     assert.equal(errors[0].code, 'REGISTRY:PACKAGE_NOT_FOUND')
     assert.equal(errors[0].message, `@gwenjs/input@integration is not on ${REGISTRY_URL} (npm ECONNREFUSED)`)
+  })
+})
+
+describe('the packages loadModules installs', () => {
+  const peers = {
+    '@gwenjs/core': '^1.0.0-alpha.0',
+    '@gwenjs/kit': '^1.0.0-alpha.0',
+    '@gwenjs/physics-core': '^1.0.0-alpha.0',
+    'left-pad': '^1.0.0',
+  }
+  const manifestOf = (peerDependencies) => ({ ...withModuleEntry, peerDependencies })
+
+  it('adds the @gwenjs/ peers of a monorepo entry at the tag, beside the entry and the kit', async () => {
+    assert.equal(typeof mod.installSpecs, 'function', 'validate.mjs exports installSpecs')
+    const seen = []
+    const resolver = {
+      manifest: async () => manifestOf(peers),
+      loadModules: async (entries) => {
+        seen.push(...entries)
+        return { '@gwenjs/physics2d': goodModule('@gwenjs/physics2d') }
+      },
+    }
+    await mod.checkResolution({ modules: [monorepoEntry] }, { ...context, resolver })
+    assert.deepEqual([...mod.installSpecs(seen, 'integration')].sort(), [
+      '@gwenjs/core@integration',
+      '@gwenjs/kit@integration',
+      '@gwenjs/physics-core@integration',
+      '@gwenjs/physics2d@integration',
+    ])
+  })
+
+  it('leaves out the peers of a satellite entry', async () => {
+    assert.equal(typeof mod.installSpecs, 'function', 'validate.mjs exports installSpecs')
+    const seen = []
+    const resolver = {
+      manifest: async () => manifestOf({ ...peers, '@gwenjs/math': '^0.1.1' }),
+      loadModules: async (entries) => {
+        seen.push(...entries)
+        return { '@gwenjs/input': goodModule('@gwenjs/input') }
+      },
+    }
+    await mod.checkResolution({ modules: [satelliteEntry] }, { ...context, resolver })
+    assert.deepEqual([...mod.installSpecs(seen, 'integration')].sort(), [
+      '@gwenjs/input@integration',
+      '@gwenjs/kit@integration',
+    ])
+  })
+
+  it('installs each package once when entries share a peer, and none when a monorepo entry has no peer', () => {
+    assert.equal(typeof mod.installSpecs, 'function', 'validate.mjs exports installSpecs')
+    const a = { ...monorepoEntry, peers: ['@gwenjs/core', '@gwenjs/kit'] }
+    const b = { ...monorepoEntry, name: 'physics3d', npm: '@gwenjs/physics3d', peers: ['@gwenjs/core'] }
+    assert.deepEqual([...mod.installSpecs([a, b], 'x')].sort(), [
+      '@gwenjs/core@x',
+      '@gwenjs/kit@x',
+      '@gwenjs/physics2d@x',
+      '@gwenjs/physics3d@x',
+    ])
+    assert.deepEqual([...mod.installSpecs([monorepoEntry], 'x')].sort(), ['@gwenjs/kit@x', '@gwenjs/physics2d@x'])
   })
 })
 
