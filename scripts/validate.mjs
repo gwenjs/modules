@@ -85,7 +85,8 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
   }
   const expected = entry.compatibility.gwen
   if (entry.repo === MONOREPO) {
-    const range = manifest.dependencies?.['@gwenjs/core']
+    // The in-repo plugins declare the framework as peers, like external ones (gwenjs/gwen#713).
+    const range = manifest.peerDependencies?.['@gwenjs/core']
     const min = range && semver.validRange(range) ? semver.minVersion(range) : null
     if (!min || !semver.satisfies(min, CORE_RANGE)) {
       errors.push(
@@ -263,7 +264,10 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       ),
     ),
   )
-  const loadable = entries.filter((e, i) => lookups[i].manifest?.exports?.['./module'])
+  const loadable = entries
+    .map((e, i) => ({ e, manifest: lookups[i].manifest }))
+    .filter(({ manifest }) => manifest?.exports?.['./module'])
+    .map(({ e, manifest }) => ({ ...e, peers: Object.keys(manifest.peerDependencies ?? {}) }))
   const modules = loadable.length > 0 ? await resolver.loadModules(loadable, tag) : {}
   return entries.flatMap((entry, i) =>
     checkEntry(entry, lookups[i].manifest, modules[entry.npm], {
@@ -273,6 +277,23 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       bases: (entry.extends ?? []).map((name) => npmOf.get(name)).filter(Boolean),
     }).map((e) => ({ entry: entry.name, ...e })),
   )
+}
+
+/**
+ * The npm specs of the temp install: every entry and the kit at `tag`, plus the `@gwenjs/*`
+ * peers (`entry.peers`) of an entry of the monorepo, whose `./module` imports them. The peers of
+ * a satellite stay out: a satellite peer such as @gwenjs/math ^0.1.1 has no match on the stack.
+ * @param {{ npm: string, repo?: string, peers?: string[] }[]} entries
+ * @param {string} tag
+ * @returns {string[]}
+ */
+export function installSpecs(entries, tag) {
+  const names = new Set([...entries.map((e) => e.npm), '@gwenjs/kit'])
+  for (const entry of entries) {
+    if (entry.repo !== MONOREPO) continue
+    for (const peer of entry.peers ?? []) if (peer.startsWith('@gwenjs/')) names.add(peer)
+  }
+  return [...names].map((name) => `${name}@${tag}`)
 }
 
 const LOAD_SCRIPT = `
@@ -324,9 +345,10 @@ export function createNpmResolver({ registry, env } = {}) {
       const dir = mkdtempSync(join(tmpdir(), 'gwen-registry-check-'))
       try {
         writeFileSync(join(dir, 'package.json'), '{"private":true,"type":"module"}')
-        // Peers are not installed: the stack stamps the core group, a satellite peer such as
-        // @gwenjs/math ^0.1.1 has no match there. The module entry only needs the kit.
-        const specs = [...entries.map((e) => `${e.npm}@${tag}`), `@gwenjs/kit@${tag}`]
+        // Peers are not installed (--legacy-peer-deps): a satellite peer such as @gwenjs/math
+        // ^0.1.1 has no match on the stack. The module entry needs the kit, and a monorepo
+        // entry also the @gwenjs/* framework peers it declares, which the stack stamps at the tag.
+        const specs = installSpecs(entries, tag)
         const flags = ['--no-audit', '--no-fund', '--ignore-scripts', '--legacy-peer-deps']
         await run('npm', ['install', ...flags, ...registryArgs, ...specs], withEnv({ cwd: dir }))
         const names = JSON.stringify(entries.map((e) => e.npm))
