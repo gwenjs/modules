@@ -413,21 +413,16 @@ describe('checkEntry', () => {
     )
   })
 
-  it('a monorepo entry with no core range at all is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
-    const { checkEntry } = api()
-    const errors = checkEntry(monorepoEntry, { ...withModuleEntry }, goodModule(monorepoEntry.npm), context)
-    assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
-    assert.equal(
-      errors[0].message,
-      '@gwenjs/physics2d@integration depends on @gwenjs/core undefined, which does not satisfy ^1.0.0-alpha.0',
-    )
-  })
-
-  it('a monorepo entry that only lists core in dependencies is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
+  it('a monorepo entry with no core peer, or core only in dependencies, is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
     const { checkEntry } = api()
     const manifest = { ...withModuleEntry, dependencies: { '@gwenjs/core': '^1.0.0-alpha.3' } }
     const errors = checkEntry(monorepoEntry, manifest, goodModule(monorepoEntry.npm), context)
     assert.deepEqual(codes(errors), ['REGISTRY:COMPAT_RANGE_MISMATCH'])
+    const none = checkEntry(monorepoEntry, { ...withModuleEntry }, goodModule(monorepoEntry.npm), context)
+    assert.equal(
+      none[0].message,
+      '@gwenjs/physics2d@integration depends on @gwenjs/core undefined, which does not satisfy ^1.0.0-alpha.0',
+    )
   })
 
   it('a monorepo entry that does not depend on @gwenjs/core is reported as REGISTRY:COMPAT_RANGE_MISMATCH', () => {
