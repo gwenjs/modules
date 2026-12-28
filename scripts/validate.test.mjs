@@ -64,7 +64,7 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the ten official plugins with their npm names and categories', () => {
+  it('lists the eleven official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'assets @gwenjs/assets Other',
@@ -77,6 +77,7 @@ describe('registry.json', () => {
       'physics3d @gwenjs/physics3d Physics',
       'renderer-html @gwenjs/renderer-html Rendering',
       'renderer-three @gwenjs/renderer-three Rendering',
+      'sprite @gwenjs/sprite Rendering',
     ])
   })
 
@@ -93,11 +94,12 @@ describe('registry.json', () => {
       'renderer-three': 'gwenjs/renderer-three',
       inspector: 'gwenjs/inspector',
       audio: 'gwenjs/audio',
+      sprite: 'gwenjs/sprite',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 10)
+    assert.equal(registry.modules.length, 11)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
 
@@ -141,6 +143,7 @@ describe('registry.json', () => {
         provides: ['audio'],
         requires: { optional: ['assets', 'cameraManager', 'screenService', 'viewportManager'] },
       },
+      sprite: {},
     })
   })
 
@@ -306,6 +309,40 @@ describe('the inspector entry', () => {
       errors[0].message,
       '@gwenjs/inspector@integration gwen.requires.services is [layerManager], registry.json says [introspection]',
     )
+  })
+})
+
+describe('the sprite entry', () => {
+  const entry = registry.modules.find((m) => m.name === 'sprite')
+  const ask = (peers) => {
+    assert.ok(entry, 'registry.json has a sprite entry')
+    const manifest = { ...withModuleEntry, peerDependencies: peers, gwen: { type: 'plugin' } }
+    return api().checkEntry(entry, manifest, goodModule('@gwenjs/sprite'), context)
+  }
+
+  it('declares the fields of the package', () => {
+    assert.deepEqual(entry, {
+      name: 'sprite',
+      displayName: 'Sprite',
+      description: 'Sprite sheets and their named clips, for any renderer',
+      npm: '@gwenjs/sprite',
+      repo: 'gwenjs/sprite',
+      website: 'https://github.com/gwenjs/sprite',
+      category: 'Rendering',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+    })
+  })
+
+  it('is checked through the kit peer: the package has no engine plugin, so it may lack the core peer', () => {
+    assert.deepEqual(ask({ '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }), [])
+  })
+
+  it('is reported when the package peers on another kit range', () => {
+    assert.deepEqual(ask({ '@gwenjs/kit': '^0.2.2' }).map((e) => `${e.code} ${e.message}`), [
+      'REGISTRY:COMPAT_RANGE_MISMATCH @gwenjs/sprite@integration peer @gwenjs/kit is ^0.2.2, registry.json says ^1.0.0-alpha.0',
+    ])
   })
 })
 
