@@ -61,9 +61,9 @@ give it to `gwen init` for a range such as `^0.1.0`. The check does not open the
 `template/`.
 
 **Plugins that peer on `@gwenjs/kit`:** an `official` entry listed in `KIT_PEER_PLUGINS` in
-`scripts/validate.mjs` (today `@gwenjs/inspector` and `@gwenjs/sprite`) is compared on its
-`@gwenjs/kit` peer instead of `@gwenjs/core`; the range is still `compatibility.gwen`. Every other
-entry keeps the `@gwenjs/core` peer.
+`scripts/validate.mjs` (today `@gwenjs/inspector` only) is compared on its `@gwenjs/kit` peer
+instead of `@gwenjs/core`; the range is still `compatibility.gwen`. Every other entry keeps the
+`@gwenjs/core` peer.
 
 ### Validate locally before opening a PR
 

@@ -18,7 +18,7 @@ const MONOREPO = 'gwenjs/gwen'
 /** The only official plugins published from the monorepo: every other one has its own repository. */
 const MONOREPO_PLUGINS = ['@gwenjs/physics2d', '@gwenjs/physics3d']
 /** Official plugins that peer on `@gwenjs/kit` instead of `@gwenjs/core` (an explicit list, no inference). */
-const KIT_PEER_PLUGINS = ['@gwenjs/inspector', '@gwenjs/sprite']
+const KIT_PEER_PLUGINS = ['@gwenjs/inspector']
 
 /**
  * Core hook namespaces, and the owner of each framework one. A COPY of the tables of the
