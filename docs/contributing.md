@@ -65,6 +65,13 @@ that lists a package which is not an entry and a preset name used twice
 `requires` and `hookNamespace` with the entry (`REGISTRY:CONTRACT_MISMATCH`) and the published
 version with `version` (`REGISTRY:VERSION_MISMATCH`).
 
+**Template of a preset (optional):** `template` names the package whose `template/` folder is the
+project that `gwen init` writes: `"template": { "npm": "@acme/my-kit", "version": "^0.1.0" }`. The
+package need not be an entry. `modules` then lists what to add to the template, and may be empty.
+`pnpm validate` rejects a `version` that is not an npm range; with `--tag` or `--registry` it also
+checks that the package is published (`REGISTRY:PACKAGE_NOT_FOUND`) in that range
+(`REGISTRY:VERSION_MISMATCH`). It does not open the package to look for `template/`.
+
 **Plugins that peer on `@gwenjs/kit`:** an `official` entry listed in `KIT_PEER_PLUGINS` in
 `scripts/validate.mjs` (today `@gwenjs/inspector` and `@gwenjs/sprite`) is compared on its
 `@gwenjs/kit` peer instead of `@gwenjs/core`; the range is still `compatibility.gwen`. Every other
