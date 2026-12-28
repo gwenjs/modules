@@ -335,13 +335,18 @@ describe('the sprite entry', () => {
     })
   })
 
-  it('is checked through the kit peer: the package has no engine plugin, so it may lack the core peer', () => {
-    assert.deepEqual(ask({ '@gwenjs/kit': '^1.0.0-alpha.0', '@gwenjs/schema': '^0.1.1' }), [])
+  const lines = (peers) => ask(peers).map((e) => `${e.code} ${e.message}`)
+
+  it('is accepted on its core peer alone', () => {
+    assert.deepEqual(lines({ '@gwenjs/core': '^1.0.0-alpha.0' }), [])
   })
 
-  it('is reported when the package peers on another kit range', () => {
-    assert.deepEqual(ask({ '@gwenjs/kit': '^0.2.2' }).map((e) => `${e.code} ${e.message}`), [
-      'REGISTRY:COMPAT_RANGE_MISMATCH @gwenjs/sprite@integration peer @gwenjs/kit is ^0.2.2, registry.json says ^1.0.0-alpha.0',
+  it('is reported when the package peers on another core range, or on no core at all', () => {
+    assert.deepEqual(lines({ '@gwenjs/core': '^0.2.2', '@gwenjs/kit': '^1.0.0-alpha.0' }), [
+      'REGISTRY:COMPAT_RANGE_MISMATCH @gwenjs/sprite@integration peer @gwenjs/core is ^0.2.2, registry.json says ^1.0.0-alpha.0',
+    ])
+    assert.deepEqual(lines({ '@gwenjs/kit': '^1.0.0-alpha.0' }), [
+      'REGISTRY:COMPAT_RANGE_MISMATCH @gwenjs/sprite@integration peer @gwenjs/core is undefined, registry.json says ^1.0.0-alpha.0',
     ])
   })
 })
