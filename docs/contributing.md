@@ -70,7 +70,9 @@ project that `gwen init` writes: `"template": { "npm": "@acme/my-kit", "version"
 package need not be an entry. `modules` then lists what to add to the template, and may be empty.
 `pnpm validate` rejects a `version` that is not an npm range; with `--tag` or `--registry` it also
 checks that the package is published (`REGISTRY:PACKAGE_NOT_FOUND`) in that range
-(`REGISTRY:VERSION_MISMATCH`). It does not open the package to look for `template/`.
+(`REGISTRY:VERSION_MISMATCH`). A prerelease counts for this check, as for the entries, but npm does not
+give it to `gwen init` for a range such as `^0.1.0`. The check does not open the package to look for
+`template/`.
 
 **Plugins that peer on `@gwenjs/kit`:** an `official` entry listed in `KIT_PEER_PLUGINS` in
 `scripts/validate.mjs` (today `@gwenjs/inspector` and `@gwenjs/sprite`) is compared on its
