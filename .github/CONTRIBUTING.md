@@ -52,8 +52,9 @@ that lists a package which is not an entry and a preset name used twice
 version with `version` (`REGISTRY:VERSION_MISMATCH`).
 
 **Plugins that peer on `@gwenjs/kit`:** an `official` entry listed in `KIT_PEER_PLUGINS` in
-`scripts/validate.mjs` (today `@gwenjs/inspector`) is compared on its `@gwenjs/kit` peer instead of
-`@gwenjs/core`; the range is still `compatibility.gwen`. Every other entry keeps the `@gwenjs/core` peer.
+`scripts/validate.mjs` (today `@gwenjs/inspector` and `@gwenjs/sprite`) is compared on its
+`@gwenjs/kit` peer instead of `@gwenjs/core`; the range is still `compatibility.gwen`. Every other
+entry keeps the `@gwenjs/core` peer.
 
 ### Validate locally before opening a PR
 

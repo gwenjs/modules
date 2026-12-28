@@ -141,6 +141,18 @@
       "compatibility": { "gwen": "^1.0.0-alpha.0" },
       "provides": ["audio"],
       "requires": { "optional": ["assets", "cameraManager", "screenService", "viewportManager"] }
+    },
+    {
+      "name": "sprite",
+      "displayName": "Sprite",
+      "description": "Sprite sheets and their named clips, for any renderer",
+      "npm": "@gwenjs/sprite",
+      "repo": "gwenjs/sprite",
+      "website": "https://github.com/gwenjs/sprite",
+      "category": "Rendering",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" }
     }
   ]
 }
