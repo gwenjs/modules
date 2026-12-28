@@ -63,9 +63,10 @@ export function parseArgs(argv) {
 const fail = (code, message) => ({ code, message })
 
 /**
- * `range` is the npm range `gwen init` writes: the published version must satisfy it. An absent
- * range, a manifest without a version and a range that is not one (checkContract reports it) are
- * not compared. A stamped prerelease counts, as for the core range.
+ * `range` is the npm range `gwen init` writes for an entry, or installs for a template: the
+ * published version must satisfy it. An absent range, a manifest without a version and a range that
+ * is not one (checkContract reports it) are not compared. A stamped prerelease counts, as for the
+ * core range.
  */
 function checkVersion(spec, manifest, range) {
   if (!semver.validRange(range) || typeof manifest.version !== 'string') return []
@@ -266,7 +267,7 @@ async function checkTemplates(presets, { tag, registryUrl, resolver }) {
     const errors = manifest
       ? checkVersion(spec, manifest, template.version)
       : [notFound(spec, registryUrl, reason)]
-    return errors.map((e) => ({ entry: name, ...e }))
+    return errors.map(({ code, message }) => ({ entry: name, code, message: `template of preset ${name}: ${message}` }))
   })
   return (await Promise.all(checked)).flat()
 }

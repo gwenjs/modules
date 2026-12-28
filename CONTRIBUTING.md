@@ -19,8 +19,9 @@ pnpm test
 ```
 
 `pnpm validate --tag <dist-tag>` and/or `--registry <url>` (the tag defaults to `latest`) also
-resolves every entry on that registry, or on the one npm is configured with when `--registry`
-is not given, and exits 1 with a `REGISTRY:*` code for each failing entry. An entry may declare
+resolves every entry, and the package of each preset `template`, on that registry, or on the one npm
+is configured with when `--registry` is not given, and exits 1 with a `REGISTRY:*` code for each
+failing entry or template. An entry may declare
 `extends` (registry names of the plugins it extends): `pnpm validate` checks the names offline,
 and the resolution check compares the published `gwen.extends` with them.
 
