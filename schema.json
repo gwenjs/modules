@@ -19,12 +19,26 @@
           "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9\\-]*$" },
           "modules": {
             "type": "array",
-            "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 },
-            "description": "npm package names of registry entries"
+            "description": "npm package names of registry entries. With a template, modules to add to it: may be empty"
+          },
+          "template": {
+            "type": "object",
+            "required": ["npm", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "npm": {
+                "type": "string",
+                "pattern": "^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$"
+              },
+              "version": { "type": "string", "minLength": 1, "description": "npm range of the package" }
+            },
+            "description": "npm package whose `template/` folder is the project `gwen init` writes. It need not be a registry entry"
           }
-        }
+        },
+        "if": { "not": { "required": ["template"] } },
+        "then": { "properties": { "modules": { "type": "array", "minItems": 1 } } }
       },
       "description": "Named module sets `gwen init` can install"
     },

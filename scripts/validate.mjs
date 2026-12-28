@@ -63,15 +63,29 @@ export function parseArgs(argv) {
 const fail = (code, message) => ({ code, message })
 
 /**
+ * `range` is the npm range `gwen init` writes: the published version must satisfy it. An absent
+ * range, a manifest without a version and a range that is not one (checkContract reports it) are
+ * not compared. A stamped prerelease counts, as for the core range.
+ */
+function checkVersion(spec, manifest, range) {
+  if (!semver.validRange(range) || typeof manifest.version !== 'string') return []
+  if (semver.satisfies(manifest.version, range, { includePrerelease: true })) return []
+  const message = `${spec} version is ${manifest.version}, which does not satisfy registry.json version ${range}`
+  return [fail('REGISTRY:VERSION_MISMATCH', message)]
+}
+
+function notFound(spec, registryUrl, reason) {
+  const why = reason ? ` (npm ${reason})` : ''
+  return fail('REGISTRY:PACKAGE_NOT_FOUND', `${spec} is not on ${registryUrl}${why}`)
+}
+
+/**
  * Resolution check of one entry. `manifest` is the manifest of `<npm>@<tag>` or `undefined`;
  * `module` is `{ isModule, name }` read from its `./module` default export, or `{ error }`.
  */
 export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [] }) {
   const spec = `${entry.npm}@${tag}`
-  if (!manifest) {
-    const why = reason ? ` (npm ${reason})` : ''
-    return [fail('REGISTRY:PACKAGE_NOT_FOUND', `${spec} is not on ${registryUrl}${why}`)]
-  }
+  if (!manifest) return [notFound(spec, registryUrl, reason)]
   const errors = []
   if (!manifest.exports?.['./module']) {
     errors.push(fail('REGISTRY:MODULE_ENTRY_MISSING', `${spec} has no exports["./module"]`))
@@ -144,29 +158,21 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
       ),
     )
   }
-  // `version` is the npm range `gwen init` writes: the published version must satisfy it. An entry
-  // without one, a manifest without one and a range that is not one (checkContract reports it) are
-  // not compared. A stamped prerelease counts, as for the core range.
-  if (
-    semver.validRange(entry.version) &&
-    typeof manifest.version === 'string' &&
-    !semver.satisfies(manifest.version, entry.version, { includePrerelease: true })
-  ) {
-    errors.push(
-      fail(
-        'REGISTRY:VERSION_MISMATCH',
-        `${spec} version is ${manifest.version}, which does not satisfy registry.json version ${entry.version}`,
-      ),
-    )
-  }
+  errors.push(...checkVersion(spec, manifest, entry.version))
   return errors
 }
 
 /**
+ * `template.npm` need not be an entry: a kit can be a plain package without a `./module`.
+ * @typedef {{ name: string, modules: string[], template?: { npm: string, version: string } }} Preset
+ */
+
+/**
  * Offline contract rules: `version` is an npm range, a `hookNamespace` is unique, never a core
  * namespace and never the namespace of another framework package (its owner may declare it),
- * every preset lists the npm package of an entry, and a preset name is used once.
- * @param {{ modules: object[], presets?: { name: string, modules: string[] }[] }} registry
+ * every preset lists the npm package of an entry, the version of its template is an npm range,
+ * and a preset name is used once.
+ * @param {{ modules: object[], presets?: Preset[] }} registry
  * @returns {{ entry: string, code: string, message: string }[]}
  */
 export function checkContract(registry) {
@@ -198,6 +204,9 @@ export function checkContract(registry) {
     seen.add(preset.name)
     for (const npm of preset.modules.filter((n) => !npms.has(n))) {
       report('REGISTRY:PRESET_UNKNOWN_MODULE', `preset ${preset.name} lists ${npm}, which is not the npm package of an entry of registry.json`)
+    }
+    if (preset.template && !semver.validRange(preset.template.version)) {
+      report('REGISTRY:VERSION_MISMATCH', `${preset.name} template version "${preset.template.version}" is not a valid npm range`)
     }
   }
   return errors
@@ -248,28 +257,41 @@ export function checkPluginRepos(registry) {
     }))
 }
 
+/** The package of a template is published, in the range the preset gives. */
+async function checkTemplates(presets, { tag, registryUrl, resolver }) {
+  const checked = presets.map(async ({ name, template }) => {
+    if (!template) return []
+    const spec = `${template.npm}@${tag}`
+    const { manifest, reason } = await lookup(resolver, spec)
+    const errors = manifest
+      ? checkVersion(spec, manifest, template.version)
+      : [notFound(spec, registryUrl, reason)]
+    return errors.map((e) => ({ entry: name, ...e }))
+  })
+  return (await Promise.all(checked)).flat()
+}
+
+const lookup = (resolver, spec) =>
+  resolver.manifest(spec).then(
+    (manifest) => ({ manifest }),
+    (error) => ({ reason: error.message }),
+  )
+
 /**
- * @param {{ modules: object[] }} registry
+ * @param {{ modules: object[], presets?: Preset[] }} registry
  * @param {{ tag: string, registryUrl: string, resolver: object }} context
  * @returns {Promise<{ entry: string, code: string, message: string }[]>}
  */
 export async function checkResolution(registry, { tag, registryUrl, resolver }) {
   const entries = registry.modules
   const npmOf = new Map(entries.map((e) => [e.name, e.npm]))
-  const lookups = await Promise.all(
-    entries.map((e) =>
-      resolver.manifest(`${e.npm}@${tag}`).then(
-        (manifest) => ({ manifest }),
-        (error) => ({ reason: error.message }),
-      ),
-    ),
-  )
+  const lookups = await Promise.all(entries.map((e) => lookup(resolver, `${e.npm}@${tag}`)))
   const loadable = entries
     .map((e, i) => ({ e, manifest: lookups[i].manifest }))
     .filter(({ manifest }) => manifest?.exports?.['./module'])
     .map(({ e, manifest }) => ({ ...e, peers: Object.keys(manifest.peerDependencies ?? {}) }))
   const modules = loadable.length > 0 ? await resolver.loadModules(loadable, tag) : {}
-  return entries.flatMap((entry, i) =>
+  const errors = entries.flatMap((entry, i) =>
     checkEntry(entry, lookups[i].manifest, modules[entry.npm], {
       tag,
       registryUrl,
@@ -277,6 +299,7 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       bases: (entry.extends ?? []).map((name) => npmOf.get(name)).filter(Boolean),
     }).map((e) => ({ entry: entry.name, ...e })),
   )
+  return [...errors, ...(await checkTemplates(registry.presets ?? [], { tag, registryUrl, resolver }))]
 }
 
 /**
@@ -460,7 +483,7 @@ async function main() {
     console.error()
     process.exit(1)
   }
-  console.log(`  ✓ every entry resolves on ${registryUrl} (tag ${tag})\n`)
+  console.log(`  ✓ every entry and template resolves on ${registryUrl} (tag ${tag})\n`)
 }
 
 const entry = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : ''
