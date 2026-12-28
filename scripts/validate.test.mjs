@@ -617,6 +617,39 @@ describe('checkResolution', () => {
   })
 })
 
+describe('checkResolution of the template of a preset', () => {
+  const npm = '@gwenjs/platformer-2d'
+  const presets = [{ name: 'default', modules: [] }, { name: 'platformer', modules: [], template: { npm, version: '^0.1.0' } }]
+  const check = (manifest) =>
+    api().checkResolution({ modules: [], presets }, { ...context, resolver: { manifest, loadModules: async () => ({}) } })
+
+  it('accepts a published package in the range, and asks for it at the tag', async () => {
+    const asked = []
+    const errors = await check(async (spec) => {
+      asked.push(spec)
+      return { version: '0.1.3' }
+    })
+    assert.deepEqual(errors, [])
+    assert.deepEqual(asked, [`${npm}@integration`])
+  })
+
+  it('reports a package that is not published as REGISTRY:PACKAGE_NOT_FOUND naming the preset', async () => {
+    assert.deepEqual(await check(async () => undefined), [
+      { entry: 'platformer', code: 'REGISTRY:PACKAGE_NOT_FOUND', message: `${npm}@integration is not on ${REGISTRY_URL}` },
+    ])
+  })
+
+  it('reports a version out of the range as REGISTRY:VERSION_MISMATCH naming the preset', async () => {
+    assert.deepEqual(await check(async () => ({ version: '0.2.0' })), [
+      {
+        entry: 'platformer',
+        code: 'REGISTRY:VERSION_MISMATCH',
+        message: `${npm}@integration version is 0.2.0, which does not satisfy registry.json version ^0.1.0`,
+      },
+    ])
+  })
+})
+
 describe('the packages loadModules installs', () => {
   const peers = {
     '@gwenjs/core': '^1.0.0-alpha.0',
@@ -1167,8 +1200,23 @@ describe('schema.json contract fields', () => {
     })
   }
 
+  const template = { npm: '@gwenjs/platformer-2d', version: '^0.1.0' }
+
+  it('accepts a preset with a template and no module, or modules to add', () => {
+    assert.deepEqual(errorsFor({}, [{ name: 'platformer', modules: [], template }]), [])
+    assert.deepEqual(errorsFor({}, [{ name: 'platformer', modules: ['@gwenjs/audio'], template }]), [])
+  })
+
+  it('rejects a preset with neither a module nor a template', () => {
+    assert.deepEqual(errorsFor({}, [{ name: 'default', modules: [] }]), ['/presets/0/modules minItems', '/presets/0 if'])
+  })
+
   for (const [title, presets, expected] of [
-    ['rejects a preset without modules', [{ name: 'default', modules: [] }], '/presets/0/modules minItems'],
+    ['rejects a template without a package', [{ name: 'p', modules: [], template: { version: '^0.1.0' } }], '/presets/0/template required'],
+    ['rejects a template without a version', [{ name: 'p', modules: [], template: { npm: '@gwenjs/p' } }], '/presets/0/template required'],
+    ['rejects a template package that is not an npm name', [{ name: 'p', modules: [], template: { ...template, npm: '../p' } }], '/presets/0/template/npm pattern'],
+    ['rejects an empty template version', [{ name: 'p', modules: [], template: { ...template, version: '' } }], '/presets/0/template/version minLength'],
+    ['rejects an unknown key of a template', [{ name: 'p', modules: [], template: { ...template, path: 'x' } }], '/presets/0/template additionalProperties'],
     ['rejects a preset name that is not kebab-case', [{ name: 'Default', modules: ['@gwenjs/audio'] }], '/presets/0/name pattern'],
     ['rejects an unknown key of a preset', [{ name: 'default', modules: ['@gwenjs/audio'], extra: 1 }], '/presets/0 additionalProperties'],
     ['rejects a module listed twice in a preset', [{ name: 'default', modules: ['@gwenjs/audio', '@gwenjs/audio'] }], '/presets/0/modules uniqueItems'],
@@ -1246,6 +1294,18 @@ describe('checkContract', () => {
     const errors = contractApi().checkContract(registry)
     assert.deepEqual(errors.map((e) => `${e.entry} ${e.code}`), ['default REGISTRY:PRESET_DUPLICATE'])
     assert.equal(errors[0].message, 'preset default is declared twice')
+  })
+
+  it('reports a template version that is not a valid npm range as REGISTRY:VERSION_MISMATCH naming the preset', () => {
+    const withTemplate = (version) => ({
+      ...registryOf(official('input')),
+      presets: [{ name: 'platformer', modules: [], template: { npm: '@gwenjs/platformer-2d', version } }],
+    })
+    assert.deepEqual(contractApi().checkContract(withTemplate('^0.1.0')), [])
+    const errors = contractApi().checkContract(withTemplate('not-a-range'))
+    assert.deepEqual(errors, [
+      { entry: 'platformer', code: 'REGISTRY:VERSION_MISMATCH', message: 'platformer template version "not-a-range" is not a valid npm range' },
+    ])
   })
 
   it('reports a version that is not a valid npm range as REGISTRY:VERSION_MISMATCH naming the entry', () => {
@@ -1406,6 +1466,18 @@ describe('pnpm validate with contract metadata', () => {
     assert.match(result.stdout, /registry\.json is valid — 1 modules/)
   })
 
+  it('accepts a preset whose template is not an entry, and exits 1 when its version is not a range', async () => {
+    const withTemplate = (version) => ({
+      ...registryOf(audio),
+      presets: [{ name: 'platformer', modules: [], template: { npm: '@gwenjs/platformer-2d', version } }],
+    })
+    const good = await cliIn(scratchRepo(withTemplate('^0.1.0')))
+    assert.equal(good.code, 0, good.stderr)
+    const bad = await cliIn(scratchRepo(withTemplate('not-a-range')))
+    assert.equal(bad.code, 1)
+    assert.ok(bad.stderr.includes('platformer: REGISTRY:VERSION_MISMATCH platformer template version "not-a-range" is not a valid npm range'), bad.stderr)
+  })
+
   it('exits 1 with REGISTRY:HOOK_NAMESPACE_DUPLICATE when two entries share a hookNamespace', async () => {
     const result = await cliIn(scratchRepo(registryOf(audio, official('synth', { hookNamespace: 'audio' }))))
     assert.equal(result.code, 1)
@@ -1476,7 +1548,7 @@ describe('contract metadata in the contributing guides', () => {
   it('documents the fields and the checks in both contributing guides', () => {
     for (const file of ['.github/CONTRIBUTING.md', 'docs/contributing.md']) {
       const text = readFileSync(join(root, file), 'utf8')
-      for (const word of ['provides', 'requires', 'hookNamespace', 'starter', 'presets', 'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:VERSION_MISMATCH', 'REGISTRY:PRESET_DUPLICATE']) {
+      for (const word of ['provides', 'requires', 'hookNamespace', 'starter', 'presets', '`template`', 'REGISTRY:CONTRACT_MISMATCH', 'REGISTRY:VERSION_MISMATCH', 'REGISTRY:PRESET_DUPLICATE']) {
         assert.ok(text.includes(word), `${file} names ${word}`)
       }
     }
