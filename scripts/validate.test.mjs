@@ -635,7 +635,20 @@ describe('checkResolution of the template of a preset', () => {
 
   it('reports a package that is not published as REGISTRY:PACKAGE_NOT_FOUND naming the preset', async () => {
     assert.deepEqual(await check(async () => undefined), [
-      { entry: 'platformer', code: 'REGISTRY:PACKAGE_NOT_FOUND', message: `${npm}@integration is not on ${REGISTRY_URL}` },
+      { entry: 'platformer', code: 'REGISTRY:PACKAGE_NOT_FOUND', message: `template of preset platformer: ${npm}@integration is not on ${REGISTRY_URL}` },
+    ])
+  })
+
+  it('reports a registry that cannot be reached with the npm code', async () => {
+    const errors = await check(async () => {
+      throw new Error('ECONNREFUSED')
+    })
+    assert.deepEqual(errors, [
+      {
+        entry: 'platformer',
+        code: 'REGISTRY:PACKAGE_NOT_FOUND',
+        message: `template of preset platformer: ${npm}@integration is not on ${REGISTRY_URL} (npm ECONNREFUSED)`,
+      },
     ])
   })
 
@@ -644,7 +657,7 @@ describe('checkResolution of the template of a preset', () => {
       {
         entry: 'platformer',
         code: 'REGISTRY:VERSION_MISMATCH',
-        message: `${npm}@integration version is 0.2.0, which does not satisfy registry.json version ^0.1.0`,
+        message: `template of preset platformer: ${npm}@integration version is 0.2.0, which does not satisfy registry.json version ^0.1.0`,
       },
     ])
   })
@@ -1540,6 +1553,18 @@ describe('pnpm validate with contract metadata', () => {
         result.stderr,
       )
       assert.doesNotMatch(result.stderr, /REGISTRY:CONTRACT_MISMATCH/)
+    })
+  })
+
+  it('reads the package of a template through npm and exits 1 when it is out of the range', async () => {
+    const presets = [{ name: 'platformer', modules: [], template: { npm: '@gwenjs/platformer-2d', version: '^2.0.0' } }]
+    await withRegistry({}, async (url) => {
+      const result = await cliIn(scratchRepo({ ...registryOf(), presets }), ['--tag', 'integration', '--registry', url])
+      assert.equal(result.code, 1)
+      assert.ok(
+        result.stderr.includes('platformer: REGISTRY:VERSION_MISMATCH template of preset platformer: @gwenjs/platformer-2d@integration version is 1.0.0, which does not satisfy registry.json version ^2.0.0'),
+        result.stderr,
+      )
     })
   })
 })
