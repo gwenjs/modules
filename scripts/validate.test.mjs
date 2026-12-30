@@ -14,6 +14,8 @@ const run = promisify(execFile)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const mod = await import('./validate.mjs')
 const registry = JSON.parse(readFileSync(join(root, 'registry.json'), 'utf8'))
+const pendingFile = join(root, 'pending.json')
+const pending = existsSync(pendingFile) ? JSON.parse(readFileSync(pendingFile, 'utf8')) : { modules: [] }
 
 // One isolated npm for every test: no inherited npm_config_*, no user or global .npmrc (two
 // DIFFERENT nonexistent paths: npm refuses the same one twice), a cache that is not ~/.npm.
@@ -64,7 +66,7 @@ const codes = (errors) => errors.map((e) => e.code)
 describe('registry.json', () => {
   const byName = Object.fromEntries(registry.modules.map((m) => [m.name, m]))
 
-  it('lists the eleven official plugins with their npm names and categories', () => {
+  it('lists the ten official plugins with their npm names and categories', () => {
     const rows = Object.values(byName).map((m) => `${m.name} ${m.npm} ${m.category}`)
     assert.deepEqual(rows.sort(), [
       'assets @gwenjs/assets Other',
@@ -77,7 +79,6 @@ describe('registry.json', () => {
       'physics3d @gwenjs/physics3d Physics',
       'renderer-html @gwenjs/renderer-html Rendering',
       'renderer-three @gwenjs/renderer-three Rendering',
-      'sprite @gwenjs/sprite Rendering',
     ])
   })
 
@@ -94,12 +95,11 @@ describe('registry.json', () => {
       'renderer-three': 'gwenjs/renderer-three',
       inspector: 'gwenjs/inspector',
       audio: 'gwenjs/audio',
-      sprite: 'gwenjs/sprite',
     })
   })
 
   it('declares ^1.0.0-alpha.0 as compatibility.gwen on every entry', () => {
-    assert.equal(registry.modules.length, 11)
+    assert.equal(registry.modules.length, 10)
     for (const m of registry.modules) assert.equal(m.compatibility.gwen, '^1.0.0-alpha.0', m.name)
   })
 
@@ -143,7 +143,6 @@ describe('registry.json', () => {
         provides: ['audio'],
         requires: { optional: ['assets', 'cameraManager', 'screenService', 'viewportManager'] },
       },
-      sprite: {},
     })
   })
 
@@ -313,9 +312,9 @@ describe('the inspector entry', () => {
 })
 
 describe('the sprite entry', () => {
-  const entry = registry.modules.find((m) => m.name === 'sprite')
+  const entry = pending.modules.find((m) => m.name === 'sprite')
   const ask = (peers) => {
-    assert.ok(entry, 'registry.json has a sprite entry')
+    assert.ok(entry, 'pending.json has a sprite entry')
     const manifest = { ...withModuleEntry, peerDependencies: peers, gwen: { type: 'plugin' } }
     return api().checkEntry(entry, manifest, goodModule('@gwenjs/sprite'), context)
   }
