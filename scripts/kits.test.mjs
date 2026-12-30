@@ -170,7 +170,7 @@ describe('pnpm validate --registry with a kit', () => {
     assert.equal(result.code, 1)
     assert.ok(
       result.out.includes(
-        'platformer-2d: REGISTRY:PEER_UNKNOWN @gwenjs/platformer-2d@latest peers on @gwenjs/ghost, which has no entry in registry.json and is not a base package (@gwenjs/core, @gwenjs/kit, @gwenjs/schema)',
+        'platformer-2d: REGISTRY:PEER_UNKNOWN @gwenjs/platformer-2d@latest peers on @gwenjs/ghost, which has no entry and is not a base package (@gwenjs/core, @gwenjs/kit, @gwenjs/schema)',
       ),
       result.out,
     )

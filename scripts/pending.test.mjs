@@ -42,7 +42,7 @@ async function validate({ registry, pending, args = [] }) {
   for (const file of ['scripts/validate.mjs', 'schema.json']) copyFileSync(join(root, file), join(dir, file))
   const header = { version: '1', generatedAt: '2026-12-01T00:00:00.000Z' }
   writeFileSync(join(dir, 'registry.json'), JSON.stringify({ ...header, modules: registry }))
-  if (pending) writeFileSync(join(dir, 'pending.json'), JSON.stringify(pending))
+  if (pending) writeFileSync(join(dir, 'pending.json'), pending === 'null' ? pending : JSON.stringify(pending))
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
   const inherited = Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key))
   const env = {
@@ -100,9 +100,10 @@ describe('pnpm validate with a pending.json', () => {
     for (const [modules, expected] of [
       [[plugin('sprite', { category: 'Sprites' })], /pending\.json failed schema validation:[^]*\/modules\/0\/category/],
       [[plugin('input')], /Duplicate module names in registry\.json with pending\.json: input/],
+      [null, /pending\.json failed schema validation:[^]*must have required property 'modules'/],
       [[kit(['@gwenjs/camera9d'])], /error\(s\) in registry\.json with pending\.json:[^]*REGISTRY:BRINGS_UNKNOWN platformer-2d brings @gwenjs\/camera9d/],
     ]) {
-      const result = await validate({ registry: [plugin('input')], pending: { modules } })
+      const result = await validate({ registry: [plugin('input')], pending: modules ? { modules } : 'null' })
       assert.equal(result.code, 1, result.out)
       assert.match(result.out, expected)
     }
@@ -162,6 +163,20 @@ describe('pnpm validate against a registry with a pending.json', () => {
       assert.match(out, /• input: REGISTRY:MODULE_ENTRY_MISSING/)
       assert.doesNotMatch(out, /⚠/, 'the stack is not npm: nothing to move')
     }
+  })
+
+  it('names pending.json in each error that compares a pending entry with its package', async () => {
+    const fx = plugin('fx', { type: 'community', extends: ['input'], provides: ['fx'], hookNamespace: 'fx', version: '^9.0.0' })
+    const { out } = await against({ '@gwenjs/input': {}, '@gwenjs/fx': { '@gwenjs/core': '^0.2.2' } }, 'integration', [fx])
+    const lines = out.split('\n').filter((line) => line.includes('• fx (pending.json)') && !line.includes('MODULE_ENTRY_MISSING'))
+    assert.deepEqual(lines.map((line) => /REGISTRY:(\w+)/.exec(line)?.[1]).sort(), [
+      'COMPAT_RANGE_MISMATCH',
+      'CONTRACT_MISMATCH',
+      'CONTRACT_MISMATCH',
+      'EXTENDS_MISMATCH',
+      'VERSION_MISMATCH',
+    ])
+    for (const line of lines) assert.match(line, /, (which does not satisfy )?pending\.json (says|version) /)
   })
 
   it('at latest, warns for the pending entry that is out, and asks nothing of the other one', async () => {
