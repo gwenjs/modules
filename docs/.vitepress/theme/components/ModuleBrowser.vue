@@ -28,6 +28,7 @@ const categories = [
   ...Array.from(new Set(all.filter((m) => !isKit(m)).map((m) => m.category))).sort(),
 ]
 const nameOf = new Map(all.map((m) => [m.npm, m.displayName]))
+const broughtNames = (m: GwenModule) => (m.brings ?? []).map((npm) => nameOf.get(npm) ?? npm).join(', ')
 
 const search = ref('')
 const activeCategory = ref('All')
@@ -46,7 +47,7 @@ const filtered = computed(() => {
       m.displayName.toLowerCase().includes(q) ||
       m.description.toLowerCase().includes(q) ||
       m.npm.toLowerCase().includes(q) ||
-      (m.brings ?? []).some((npm) => npm.toLowerCase().includes(q))
+      [...(m.brings ?? []), broughtNames(m)].some((text) => text.toLowerCase().includes(q))
     )
   })
 })
@@ -107,9 +108,7 @@ const filtered = computed(() => {
         </div>
 
         <p class="module-desc">{{ mod.description }}</p>
-        <p v-if="mod.brings" class="brings">
-          Brings: {{ mod.brings.map((npm) => nameOf.get(npm) ?? npm).join(', ') }}
-        </p>
+        <p v-if="mod.brings" class="brings">Brings: {{ broughtNames(mod) }}</p>
 
         <div class="card-footer">
           <code class="npm-name">{{ mod.npm }}</code>

@@ -56,7 +56,7 @@ un nom qui n'est pas une entrée, une entrée `official` qui étend, et une bouc
 **Kits (facultatif) :** un kit est un module qui apporte des plugins. Son entrée a `"kind": "kit"` et
 `"brings": ["@gwenjs/physics2d", "@gwenjs/input"]`, les noms npm de ces plugins. Une entrée sans `kind`
 est un plugin, et un plugin n'a pas de `brings`. Le site montre les kits à part, avec ce qu'ils
-apportent. `brings` dit quels plugins le kit met en place par défaut, les facultatifs aussi : un jeu
+apportent. `brings` liste tous les plugins du kit qui ont une entrée, les facultatifs aussi : un jeu
 peut couper un plugin facultatif, ou le remplacer, quand le kit le permet. `pnpm validate` refuse un nom
 qui n'est pas le paquet d'une autre entrée (`REGISTRY:BRINGS_UNKNOWN`). Avec `--tag` ou `--registry`, il
 compare aussi `brings` avec les `peerDependencies` du kit publié qui sont des entrées
