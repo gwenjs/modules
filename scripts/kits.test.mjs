@@ -124,7 +124,10 @@ describe('pnpm validate --registry with a kit', () => {
   async function againstRegistry(modules, peersOf) {
     const server = createServer((req, res) => {
       const name = decodeURIComponent((req.url ?? '').slice(1))
-      const manifest = { name, version: '1.0.0', peerDependencies: { '@gwenjs/core': RANGE, ...peersOf[name] } }
+      const peers = { '@gwenjs/core': RANGE, ...peersOf[name] }
+      // camera2d is an optional peer, as in the real kit: `brings` lists it too.
+      const meta = peers['@gwenjs/camera2d'] ? { peerDependenciesMeta: { '@gwenjs/camera2d': { optional: true } } } : {}
+      const manifest = { name, version: '1.0.0', peerDependencies: peers, ...meta }
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ name, 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': manifest } }))
     })
@@ -150,7 +153,7 @@ describe('pnpm validate --registry with a kit', () => {
     )
   })
 
-  it('accepts the peers in any order, without the framework ones, and compares no plugin', async () => {
+  it('accepts the peers in any order, the optional ones too, without the framework ones, and compares no plugin', async () => {
     const result = await againstRegistry([...plugins, kit(['@gwenjs/input', '@gwenjs/camera2d'])], {
       '@gwenjs/platformer-2d': { ...framework, '@gwenjs/camera2d': '^0.2.0', '@gwenjs/input': '^0.2.0' },
       '@gwenjs/camera2d': { '@gwenjs/input': '^0.2.0' },
