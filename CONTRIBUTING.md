@@ -27,7 +27,7 @@ and the resolution check compares the published `gwen.extends` with them.
 
 The entries of `pending.json` wait for npm. At any tag but `latest` they are resolved too, so the stack
 run of gwenjs/gwen compares them with their packages. At `latest`, one that is on npm gives a warning:
-move it to `registry.json`.
+move it to `registry.json`, and in the lists of `scripts/validate.test.mjs` and `scripts/pending.test.mjs`.
 
 `pnpm test:site` builds the site and plays it in Chromium (`pnpm exec playwright install chromium`
 once). `pnpm test:published` installs an older `@gwenjs/cli` from npm, so it needs the network, and
