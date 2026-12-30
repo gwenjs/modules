@@ -64,8 +64,9 @@ compare aussi `brings` avec les `peerDependencies` du kit publié qui sont des e
 `@gwenjs/core`, ni `@gwenjs/kit`, ni `@gwenjs/schema` (`REGISTRY:PEER_UNKNOWN`). Limite connue : un peer
 d'un autre auteur, sans entrée, n'est pas signalé, car ce peut être une bibliothèque.
 
-**Pas encore sur npm :** une entrée dont le paquet n'est pas publié va dans `pending.json`, avec les
-mêmes champs. Le site et `gwen add` ne lisent pas ce fichier. `pnpm validate` le contrôle comme
+**Pas encore sur npm (mainteneurs seulement) :** un paquet officiel, que GWEN teste sur sa pile avant sa
+première version, a son entrée dans `pending.json`, avec les mêmes champs. Un module de la communauté est
+publié d'abord. Le site et `gwen add` ne lisent pas ce fichier. `pnpm validate` le contrôle comme
 `registry.json`. Une fois le paquet sur npm, déplacez l'entrée dans `registry.json`.
 
 **Contrat (facultatif) :** `provides`, `requires` (`plugins`, `services`, `optional`) et

@@ -70,10 +70,10 @@ const fail = (code, message) => ({ code, message })
  * is not one (checkContract reports it) are not compared. A stamped prerelease counts, as for the
  * core range.
  */
-function checkVersion(spec, manifest, range) {
+function checkVersion(spec, manifest, range, file = 'registry.json') {
   if (!semver.validRange(range) || typeof manifest.version !== 'string') return []
   if (semver.satisfies(manifest.version, range, { includePrerelease: true })) return []
-  const message = `${spec} version is ${manifest.version}, which does not satisfy registry.json version ${range}`
+  const message = `${spec} version is ${manifest.version}, which does not satisfy ${file} version ${range}`
   return [fail('REGISTRY:VERSION_MISMATCH', message)]
 }
 
@@ -87,7 +87,7 @@ function notFound(spec, registryUrl, reason) {
  * (`npms`). A `@gwenjs/*` peer that is neither an entry nor a base package is a missing entry. For
  * the package of another author nothing says if it is a plugin: it is not reported.
  */
-function checkBrings(spec, entry, manifest, npms) {
+function checkBrings(spec, entry, manifest, npms, file) {
   if (entry.kind !== 'kit') return []
   const peers = Object.keys(manifest.peerDependencies ?? {}).sort()
   const published = peers.filter((name) => npms.has(name)).join(', ')
@@ -99,7 +99,7 @@ function checkBrings(spec, entry, manifest, npms) {
       return fail('REGISTRY:PEER_UNKNOWN', `${message} (${BASE_PACKAGES.join(', ')})`)
     })
   if (published !== declared) {
-    const message = `${spec} peers on the plugins [${published}], registry.json brings [${declared}]`
+    const message = `${spec} peers on the plugins [${published}], ${file} brings [${declared}]`
     errors.push(fail('REGISTRY:BRINGS_MISMATCH', message))
   }
   return errors
@@ -109,7 +109,7 @@ function checkBrings(spec, entry, manifest, npms) {
  * Resolution check of one entry. `manifest` is the manifest of `<npm>@<tag>` or `undefined`;
  * `module` is `{ isModule, name }` read from its `./module` default export, or `{ error }`.
  */
-export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [], npms = new Set() }) {
+export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [], npms = new Set(), file = 'registry.json' }) {
   const spec = `${entry.npm}@${tag}`
   if (!manifest) return [notFound(spec, registryUrl, reason)]
   const errors = []
@@ -142,7 +142,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
     const peer = manifest.peerDependencies?.[peerName]
     if (peer !== expected) {
       errors.push(
-        fail('REGISTRY:COMPAT_RANGE_MISMATCH', `${spec} peer ${peerName} is ${peer}, registry.json says ${expected}`),
+        fail('REGISTRY:COMPAT_RANGE_MISMATCH', `${spec} peer ${peerName} is ${peer}, ${file} says ${expected}`),
       )
     }
   }
@@ -152,7 +152,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
     errors.push(
       fail(
         'REGISTRY:EXTENDS_MISMATCH',
-        `${spec} gwen.extends is [${published.join(', ')}], registry.json says [${[...bases].sort().join(', ')}]`,
+        `${spec} gwen.extends is [${published.join(', ')}], ${file} says [${[...bases].sort().join(', ')}]`,
       ),
     )
   }
@@ -170,7 +170,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
       errors.push(
         fail(
           'REGISTRY:CONTRACT_MISMATCH',
-          `${spec} gwen.${key} is [${lists(published).join(', ')}], registry.json says [${lists(declared).join(', ')}]`,
+          `${spec} gwen.${key} is [${lists(published).join(', ')}], ${file} says [${lists(declared).join(', ')}]`,
         ),
       )
     }
@@ -180,11 +180,11 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
     errors.push(
       fail(
         'REGISTRY:CONTRACT_MISMATCH',
-        `${spec} gwen.hookNamespace is ${show(gwen.hookNamespace)}, registry.json says ${show(entry.hookNamespace)}`,
+        `${spec} gwen.hookNamespace is ${show(gwen.hookNamespace)}, ${file} says ${show(entry.hookNamespace)}`,
       ),
     )
   }
-  errors.push(...checkVersion(spec, manifest, entry.version), ...checkBrings(spec, entry, manifest, npms))
+  errors.push(...checkVersion(spec, manifest, entry.version, file), ...checkBrings(spec, entry, manifest, npms, file))
   return errors
 }
 
@@ -309,10 +309,11 @@ const lookup = (resolver, spec) =>
 
 /**
  * @param {{ modules: object[], presets?: Preset[] }} registry
- * @param {{ tag: string, registryUrl: string, resolver: object }} context
+ * @param {{ tag: string, registryUrl: string, resolver: object, waits?: Set<string> }} context
+ *   `waits`: the names of the entries of pending.json, for the messages.
  * @returns {Promise<{ entry: string, code: string, message: string }[]>}
  */
-export async function checkResolution(registry, { tag, registryUrl, resolver }) {
+export async function checkResolution(registry, { tag, registryUrl, resolver, waits = new Set() }) {
   const entries = registry.modules
   const npmOf = new Map(entries.map((e) => [e.name, e.npm]))
   const npms = new Set(npmOf.values())
@@ -329,6 +330,7 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       reason: lookups[i].reason,
       bases: (entry.extends ?? []).map((name) => npmOf.get(name)).filter(Boolean),
       npms,
+      file: waits.has(entry.name) ? 'pending.json' : 'registry.json',
     }).map((e) => ({ entry: entry.name, ...e })),
   )
   return [...errors, ...(await checkTemplates(registry.presets ?? [], { tag, registryUrl, resolver }))]
@@ -509,11 +511,16 @@ async function main() {
 
   // The entries that wait for npm: neither the site nor the CLI reads them. registry.json comes
   // first, alone: what it shows never needs one of them.
-  const pending = existsSync(join(root, 'pending.json')) ? read('pending.json') : { modules: [] }
+  const hasPending = existsSync(join(root, 'pending.json'))
+  const pending = hasPending ? read('pending.json') : { modules: [] }
+  if (pending.presets) {
+    console.error('  ✗ pending.json holds modules only: a preset goes in registry.json\n')
+    process.exit(1)
+  }
   checkSchema('pending.json', { version: registry.version, generatedAt: registry.generatedAt, ...pending })
   const all = { ...registry, modules: [...registry.modules, ...pending.modules] }
   checkEntries('registry.json with pending.json', all)
-  console.log(`  ✓ pending.json is valid — ${pending.modules.length} modules\n`)
+  if (hasPending) console.log(`  ✓ pending.json is valid — ${pending.modules.length} modules\n`)
 
   // Resolution check: only when a dist-tag or a registry is given (nothing is published yet).
   if (options.tag === undefined && options.registry === undefined) return
@@ -522,16 +529,17 @@ async function main() {
   const resolver = createNpmResolver({ registry: registryUrl })
   // `latest` is npm, where they are not: only the stack has their packages.
   const isPublic = tag === 'latest'
+  const waits = new Set(pending.modules.map((m) => m.name))
   if (isPublic) {
     for (const { name, npm } of pending.modules) {
-      const { manifest } = await lookup(resolver, `${npm}@${tag}`)
+      const { manifest, reason } = await lookup(resolver, `${npm}@${tag}`)
       if (manifest) console.warn(`  ⚠ pending.json: ${npm}@${tag} is on ${registryUrl}: move the entry ${name} to registry.json\n`)
+      if (reason) console.warn(`  ⚠ pending.json: cannot tell if ${npm}@${tag} is on ${registryUrl} (npm ${reason})\n`)
     }
   }
-  const errors = await checkResolution(isPublic ? registry : all, { tag, registryUrl, resolver })
+  const errors = await checkResolution(isPublic ? registry : all, { tag, registryUrl, resolver, waits })
   if (errors.length > 0) {
     console.error(`  ✗ ${errors.length} resolution error(s) on ${registryUrl} (tag ${tag}):\n`)
-    const waits = new Set(pending.modules.map((m) => m.name))
     for (const e of errors) {
       console.error(`    • ${e.entry}${waits.has(e.entry) ? ' (pending.json)' : ''}: ${e.code} ${e.message}`)
     }
