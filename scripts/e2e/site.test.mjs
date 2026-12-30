@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join } from 'node:path'
@@ -42,7 +42,9 @@ async function buildSite(modules) {
   })
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'registry.json'), JSON.stringify({ ...real, modules }))
-  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
+  // A folder of its own: VitePress writes a link to vue in it, and removes it at the end of the build.
+  mkdirSync(join(dir, 'node_modules'))
+  symlinkSync(join(root, 'node_modules/vitepress'), join(dir, 'node_modules/vitepress'))
   await promisify(execFile)(join(root, 'node_modules/.bin/vitepress'), ['build', 'docs'], { cwd: dir })
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname.replace(/^\/modules/, '')
@@ -51,7 +53,7 @@ async function buildSite(modules) {
       const body = readFileSync(join(dir, 'docs/.vitepress/dist', file))
       res.writeHead(200, { 'content-type': TYPES[extname(path) || '.html'] ?? 'application/octet-stream' }).end(body)
     } catch {
-      res.writeHead(404).end()
+      res.writeHead(404, { 'content-type': 'text/html' }).end(readFileSync(join(dir, 'docs/.vitepress/dist/404.html')))
     }
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -143,5 +145,14 @@ describe('the site', () => {
     assert.equal(new URL(home).pathname, '/modules/')
     await page.goto(new URL(await back.getAttribute('href'), page.url()).href)
     assert.match(await page.locator('h1').innerText(), /Contributing a Module/)
+  })
+
+  it('says on the page of a wrong address where its link goes: the guide', async () => {
+    const { page } = await browse(withKit)
+    await page.goto(`${withKit.url}/nope`)
+    const link = page.locator('.NotFound a')
+    assert.equal(await link.innerText(), 'Go to the guide')
+    await link.click()
+    await page.waitForURL('**/modules/contributing*')
   })
 })
