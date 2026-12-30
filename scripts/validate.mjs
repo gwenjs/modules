@@ -95,7 +95,7 @@ function checkBrings(spec, entry, manifest, npms, file) {
   const errors = peers
     .filter((name) => name.startsWith('@gwenjs/') && !npms.has(name) && !BASE_PACKAGES.includes(name))
     .map((name) => {
-      const message = `${spec} peers on ${name}, which has no entry in registry.json and is not a base package`
+      const message = `${spec} peers on ${name}, which has no entry and is not a base package`
       return fail('REGISTRY:PEER_UNKNOWN', `${message} (${BASE_PACKAGES.join(', ')})`)
     })
   if (published !== declared) {
@@ -513,7 +513,7 @@ async function main() {
   // first, alone: what it shows never needs one of them.
   const hasPending = existsSync(join(root, 'pending.json'))
   const pending = hasPending ? read('pending.json') : { modules: [] }
-  if (pending.presets) {
+  if (pending?.presets) {
     console.error('  ✗ pending.json holds modules only: a preset goes in registry.json\n')
     process.exit(1)
   }

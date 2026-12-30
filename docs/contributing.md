@@ -66,7 +66,8 @@ the package of another entry (`REGISTRY:BRINGS_UNKNOWN`). With `--tag` or `--reg
 another author that has no entry is not reported, because it may be a library.
 
 **Not on npm yet (maintainers only):** an official package that the stack run of GWEN tests before its
-first release has its entry in `pending.json`, with the same fields. A community module is published first. The site and `gwen add` do not read this file. `pnpm validate` checks it like `registry.json`.
+first release has its entry in `pending.json`, with the same fields. A community module is published
+first. The site and `gwen add` do not read this file. `pnpm validate` checks it like `registry.json`.
 Once the package is on npm, move the entry to `registry.json`.
 
 **Contract metadata (optional):** `provides`, `requires` (`plugins`, `services`, `optional`) and
