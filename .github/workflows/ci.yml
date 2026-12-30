@@ -18,4 +18,16 @@ jobs:
         run: pnpm test
       - name: Build docs
         run: pnpm docs:build
+      - run: pnpm exec playwright install chromium
+      - name: Play the site in Chromium
+        run: pnpm test:site
       - run: node scripts/check-governance.mjs
+
+  published-cli:
+    name: A CLI older than the kits reads the registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node-pnpm
+      - run: pnpm test:published

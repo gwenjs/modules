@@ -40,6 +40,17 @@ Community modules are listed in [`registry.json`](../registry.json).
 (`REGISTRY:EXTENDS_CYCLE`). With `--tag` or `--registry` it also compares the published `gwen.extends`
 with this list (`REGISTRY:EXTENDS_MISMATCH`).
 
+**Kits (optional):** a kit is a module that brings plugins. Its entry has `"kind": "kit"` and
+`"brings": ["@gwenjs/physics2d", "@gwenjs/input"]`, the npm names of these plugins. An entry with no
+`kind` is a plugin, and a plugin has no `brings`. The site shows the kits apart, with what they bring.
+`brings` says which plugins the kit sets up by default, the optional ones too: a game may turn an
+optional plugin off, or replace it, when the kit allows it. `pnpm validate` rejects a name that is not
+the package of another entry (`REGISTRY:BRINGS_UNKNOWN`). With `--tag` or `--registry` it also compares
+`brings` with the `peerDependencies` of the published kit that are entries
+(`REGISTRY:BRINGS_MISMATCH`), and rejects a `@gwenjs/*` peer that has no entry and is not
+`@gwenjs/core`, `@gwenjs/kit` or `@gwenjs/schema` (`REGISTRY:PEER_UNKNOWN`). Known limit: a peer of
+another author that has no entry is not reported, because it may be a library.
+
 **Contract metadata (optional):** `provides`, `requires` (`plugins`, `services`, `optional`) and
 `hookNamespace` mirror the `gwen` field of the package's `package.json`; `version` is the npm range
 written for the module; `starter` marks a module offered at init; the root `presets` array names sets
