@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -435,6 +435,65 @@ export async function describeRegistry({ registry } = {}) {
   return value
 }
 
+function checkSchema(file, content) {
+  const ajv = new Ajv({ allErrors: true })
+  addFormats(ajv)
+  const validate = ajv.compile(read('schema.json'))
+
+  if (!validate(content)) {
+    console.error(`\n  ✗ ${file} failed schema validation:\n`)
+    for (const err of validate.errors ?? []) {
+      const path = err.instancePath || '(root)'
+      console.error(`    • ${path}: ${err.message}`)
+    }
+    console.error()
+    process.exit(1)
+  }
+}
+
+/** The rules between the entries, offline: the first one that fails ends the process. */
+function checkEntries(file, registry) {
+  // Uniqueness checks
+  const names = registry.modules.map((m) => m.name)
+  const npms = registry.modules.map((m) => m.npm)
+
+  const dupeNames = names.filter((n, i) => names.indexOf(n) !== i)
+  const dupeNpms = npms.filter((n, i) => npms.indexOf(n) !== i)
+
+  if (dupeNames.length > 0) {
+    console.error(`\n  ✗ Duplicate module names in ${file}: ${dupeNames.join(', ')}\n`)
+    process.exit(1)
+  }
+  if (dupeNpms.length > 0) {
+    console.error(`\n  ✗ Duplicate npm packages in ${file}: ${dupeNpms.join(', ')}\n`)
+    process.exit(1)
+  }
+
+  const relations = checkExtends(registry)
+  if (relations.length > 0) {
+    console.error(`\n  ✗ ${relations.length} extends error(s) in ${file}:\n`)
+    for (const e of relations) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+
+  const contract = checkContract(registry)
+  if (contract.length > 0) {
+    console.error(`\n  ✗ ${contract.length} contract error(s) in ${file}:\n`)
+    for (const e of contract) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+
+  const repos = checkPluginRepos(registry)
+  if (repos.length > 0) {
+    console.error(`\n  ✗ ${repos.length} plugin repository error(s) in ${file}:\n`)
+    for (const e of repos) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    console.error()
+    process.exit(1)
+  }
+}
+
 async function main() {
   let options
   try {
@@ -444,74 +503,38 @@ async function main() {
     process.exit(1)
   }
   const registry = read('registry.json')
-  const schema = read('schema.json')
-
-  // Schema validation
-  const ajv = new Ajv({ allErrors: true })
-  addFormats(ajv)
-  const validate = ajv.compile(schema)
-
-  if (!validate(registry)) {
-    console.error('\n  ✗ registry.json failed schema validation:\n')
-    for (const err of validate.errors ?? []) {
-      const path = err.instancePath || '(root)'
-      console.error(`    • ${path}: ${err.message}`)
-    }
-    console.error()
-    process.exit(1)
-  }
-
-  // Uniqueness checks
-  const names = registry.modules.map((m) => m.name)
-  const npms = registry.modules.map((m) => m.npm)
-
-  const dupeNames = names.filter((n, i) => names.indexOf(n) !== i)
-  const dupeNpms = npms.filter((n, i) => npms.indexOf(n) !== i)
-
-  if (dupeNames.length > 0) {
-    console.error(`\n  ✗ Duplicate module names: ${dupeNames.join(', ')}\n`)
-    process.exit(1)
-  }
-  if (dupeNpms.length > 0) {
-    console.error(`\n  ✗ Duplicate npm packages: ${dupeNpms.join(', ')}\n`)
-    process.exit(1)
-  }
-
-  const relations = checkExtends(registry)
-  if (relations.length > 0) {
-    console.error(`\n  ✗ ${relations.length} extends error(s) in registry.json:\n`)
-    for (const e of relations) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
-    console.error()
-    process.exit(1)
-  }
-
-  const contract = checkContract(registry)
-  if (contract.length > 0) {
-    console.error(`\n  ✗ ${contract.length} contract error(s) in registry.json:\n`)
-    for (const e of contract) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
-    console.error()
-    process.exit(1)
-  }
-
-  const repos = checkPluginRepos(registry)
-  if (repos.length > 0) {
-    console.error(`\n  ✗ ${repos.length} plugin repository error(s) in registry.json:\n`)
-    for (const e of repos) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
-    console.error()
-    process.exit(1)
-  }
-
+  checkSchema('registry.json', registry)
+  checkEntries('registry.json', registry)
   console.log(`\n  ✓ registry.json is valid — ${registry.modules.length} modules\n`)
+
+  // The entries that wait for npm: neither the site nor the CLI reads them. registry.json comes
+  // first, alone: what it shows never needs one of them.
+  const pending = existsSync(join(root, 'pending.json')) ? read('pending.json') : { modules: [] }
+  checkSchema('pending.json', { version: registry.version, generatedAt: registry.generatedAt, ...pending })
+  const all = { ...registry, modules: [...registry.modules, ...pending.modules] }
+  checkEntries('registry.json with pending.json', all)
+  console.log(`  ✓ pending.json is valid — ${pending.modules.length} modules\n`)
 
   // Resolution check: only when a dist-tag or a registry is given (nothing is published yet).
   if (options.tag === undefined && options.registry === undefined) return
   const tag = options.tag ?? 'latest'
   const registryUrl = await describeRegistry(options)
   const resolver = createNpmResolver({ registry: registryUrl })
-  const errors = await checkResolution(registry, { tag, registryUrl, resolver })
+  // `latest` is npm, where they are not: only the stack has their packages.
+  const isPublic = tag === 'latest'
+  if (isPublic) {
+    for (const { name, npm } of pending.modules) {
+      const { manifest } = await lookup(resolver, `${npm}@${tag}`)
+      if (manifest) console.warn(`  ⚠ pending.json: ${npm}@${tag} is on ${registryUrl}: move the entry ${name} to registry.json\n`)
+    }
+  }
+  const errors = await checkResolution(isPublic ? registry : all, { tag, registryUrl, resolver })
   if (errors.length > 0) {
     console.error(`  ✗ ${errors.length} resolution error(s) on ${registryUrl} (tag ${tag}):\n`)
-    for (const e of errors) console.error(`    • ${e.entry}: ${e.code} ${e.message}`)
+    const waits = new Set(pending.modules.map((m) => m.name))
+    for (const e of errors) {
+      console.error(`    • ${e.entry}${waits.has(e.entry) ? ' (pending.json)' : ''}: ${e.code} ${e.message}`)
+    }
     console.error()
     process.exit(1)
   }

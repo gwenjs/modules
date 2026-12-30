@@ -65,6 +65,10 @@ the package of another entry (`REGISTRY:BRINGS_UNKNOWN`). With `--tag` or `--reg
 `@gwenjs/core`, `@gwenjs/kit` or `@gwenjs/schema` (`REGISTRY:PEER_UNKNOWN`). Known limit: a peer of
 another author that has no entry is not reported, because it may be a library.
 
+**Not on npm yet:** an entry whose package is not published goes in `pending.json`, with the same
+fields. The site and `gwen add` do not read this file. `pnpm validate` checks it like `registry.json`.
+Once the package is on npm, move the entry to `registry.json`.
+
 **Contract metadata (optional):** `provides`, `requires` (`plugins`, `services`, `optional`) and
 `hookNamespace` mirror the `gwen` field of the package's `package.json`; `version` is the npm range
 written for the module; `starter` marks a module offered at init; the root `presets` array names sets
