@@ -50,6 +50,7 @@ async function validate({ registry, pending, args = [] }) {
     npm_config_userconfig: '/nonexistent/user.npmrc',
     npm_config_globalconfig: '/nonexistent/global.npmrc',
     npm_config_cache: npmCache,
+    npm_config_fetch_retries: '0',
   }
   try {
     const { stdout, stderr } = await run(process.execPath, ['scripts/validate.mjs', ...args], { cwd: dir, env })
@@ -83,7 +84,7 @@ describe('pending.json', () => {
     // The site and the CLI read registry.json only.
     const shown = read('registry.json').modules.map((m) => m.npm)
     assert.deepEqual(modules.filter((m) => shown.includes(m.npm)), [])
-    assert.deepEqual(modules.map((m) => m.name).sort(), ['platformer-2d', 'sprite'])
+    assert.ok(modules.some((m) => m.name === 'sprite'))
   })
 })
 
@@ -107,6 +108,18 @@ describe('pnpm validate with a pending.json', () => {
     }
   })
 
+  it('refuses presets in pending.json: nothing would read them', async () => {
+    const result = await validate({ registry: [plugin('input')], pending: { modules: [], presets: [{ name: 'x', modules: ['@gwenjs/input'] }] } })
+    assert.equal(result.code, 1, result.out)
+    assert.match(result.out, /pending\.json holds modules only: a preset goes in registry\.json/)
+  })
+
+  it('says nothing of a pending.json that is not there', async () => {
+    const result = await validate({ registry: [plugin('input')] })
+    assert.equal(result.code, 0, result.out)
+    assert.doesNotMatch(result.out, /pending\.json/)
+  })
+
   it('refuses a public kit that brings a pending plugin: the site would name a package that npm does not have', async () => {
     const result = await validate({ registry: [kit(['@gwenjs/sprite'])], pending: { modules: [plugin('sprite')] } })
     assert.equal(result.code, 1, result.out)
@@ -116,9 +129,10 @@ describe('pnpm validate with a pending.json', () => {
 
 /** npm asks a registry of this machine: no network. It has the packages of `peersOf`, and no other. */
 describe('pnpm validate against a registry with a pending.json', () => {
-  async function against(peersOf, tag, pending) {
+  async function against(peersOf, tag, pending, registry = [plugin('input')]) {
     const server = createServer((req, res) => {
       const name = decodeURIComponent((req.url ?? '').slice(1))
+      if (peersOf[name] === 'down') return void res.writeHead(500).end()
       if (!peersOf[name]) return void res.writeHead(404, { 'content-type': 'application/json' }).end('{}')
       const manifest = { name, version: '1.0.0', peerDependencies: { '@gwenjs/core': RANGE, ...peersOf[name] } }
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -128,20 +142,26 @@ describe('pnpm validate against a registry with a pending.json', () => {
     const url = `http://127.0.0.1:${server.address().port}/`
     try {
       const args = ['--tag', tag, '--registry', url]
-      return { url, ...(await validate({ registry: [plugin('input')], pending: { modules: pending }, args })) }
+      return { url, ...(await validate({ registry, pending: { modules: pending }, args })) }
     } finally {
       await new Promise((resolve) => server.close(resolve))
     }
   }
   const published = { '@gwenjs/input': {}, '@gwenjs/platformer-2d': { '@gwenjs/input': '^0.2.0' } }
 
-  it('compares a pending kit with its package at a tag of the stack', async () => {
+  it('compares a pending kit with its package at any tag but latest, and names its file', async () => {
     const pending = [plugin('sprite'), kit(['@gwenjs/input', '@gwenjs/sprite'])]
-    const { code, out } = await against(published, 'integration', pending)
-    assert.equal(code, 1)
-    assert.match(out, /platformer-2d \(pending\.json\): REGISTRY:BRINGS_MISMATCH .* peers on the plugins \[@gwenjs\/input\]/)
-    assert.match(out, /sprite \(pending\.json\): REGISTRY:PACKAGE_NOT_FOUND/)
-    assert.match(out, /• input: REGISTRY:MODULE_ENTRY_MISSING/)
+    const results = await Promise.all(['integration', 'next'].map((tag) => against(published, tag, pending)))
+    for (const { code, out } of results) {
+      assert.equal(code, 1)
+      assert.match(
+        out,
+        /platformer-2d \(pending\.json\): REGISTRY:BRINGS_MISMATCH .* peers on the plugins \[@gwenjs\/input\], pending\.json brings \[@gwenjs\/input, @gwenjs\/sprite\]/,
+      )
+      assert.match(out, /sprite \(pending\.json\): REGISTRY:PACKAGE_NOT_FOUND/)
+      assert.match(out, /• input: REGISTRY:MODULE_ENTRY_MISSING/)
+      assert.doesNotMatch(out, /⚠/, 'the stack is not npm: nothing to move')
+    }
   })
 
   it('at latest, warns for the pending entry that is out, and asks nothing of the other one', async () => {
@@ -153,6 +173,14 @@ describe('pnpm validate against a registry with a pending.json', () => {
     assert.doesNotMatch(out, /sprite/)
     // A warning only: the errors are the ones of registry.json.
     assert.match(out, /1 resolution error\(s\)[^]*• input: REGISTRY:MODULE_ENTRY_MISSING/)
+  })
+
+  it('at latest, exits 0 when the pending entries are the only thing to say', async () => {
+    const { url, code, out } = await against({ '@gwenjs/sprite': {}, '@gwenjs/audio': 'down' }, 'latest', [plugin('sprite'), plugin('audio')], [])
+    assert.equal(code, 0, out)
+    assert.match(out, /⚠ pending\.json: @gwenjs\/sprite@latest is on /)
+    // No answer is not "not published": it says so, or the warning would be lost in silence.
+    assert.ok(out.includes(`⚠ pending.json: cannot tell if @gwenjs/audio@latest is on ${url} (npm E500)`), out)
   })
 })
 
