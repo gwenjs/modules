@@ -1,0 +1,31 @@
+{
+  "modules": [
+    {
+      "name": "sprite",
+      "displayName": "Sprite",
+      "description": "Sprite sheets and their named clips, for any renderer",
+      "npm": "@gwenjs/sprite",
+      "repo": "gwenjs/sprite",
+      "website": "https://github.com/gwenjs/sprite",
+      "category": "Rendering",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" }
+    },
+    {
+      "name": "platformer-2d",
+      "displayName": "Platformer 2D",
+      "description": "Kit for 2D platformers: a hero that runs and jumps, levels, enemies, coins and doors",
+      "npm": "@gwenjs/platformer-2d",
+      "repo": "gwenjs/platformer-2d",
+      "website": "https://github.com/gwenjs/platformer-2d",
+      "category": "Other",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "kind": "kit",
+      "brings": ["@gwenjs/physics2d", "@gwenjs/camera2d", "@gwenjs/input", "@gwenjs/renderer-html"],
+      "hookNamespace": "platformer"
+    }
+  ]
+}
