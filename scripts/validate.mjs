@@ -19,6 +19,8 @@ const MONOREPO = 'gwenjs/gwen'
 const MONOREPO_PLUGINS = ['@gwenjs/physics2d', '@gwenjs/physics3d']
 /** Official plugins that peer on `@gwenjs/kit` instead of `@gwenjs/core` (an explicit list, no inference). */
 const KIT_PEER_PLUGINS = ['@gwenjs/inspector']
+/** The `@gwenjs/*` peers of a kit that are not plugins: they have no entry. */
+const BASE_PACKAGES = ['@gwenjs/core', '@gwenjs/kit', '@gwenjs/schema']
 
 /**
  * Core hook namespaces, and the owner of each framework one. A COPY of the tables of the
@@ -81,10 +83,33 @@ function notFound(spec, registryUrl, reason) {
 }
 
 /**
+ * The published kit against its entry: `brings` lists each peer, optional or not, that is an entry
+ * (`npms`). A `@gwenjs/*` peer that is neither an entry nor a base package is a missing entry. For
+ * the package of another author nothing says if it is a plugin: it is not reported.
+ */
+function checkBrings(spec, entry, manifest, npms) {
+  if (entry.kind !== 'kit') return []
+  const peers = Object.keys(manifest.peerDependencies ?? {}).sort()
+  const published = peers.filter((name) => npms.has(name)).join(', ')
+  const declared = [...entry.brings].sort().join(', ')
+  const errors = peers
+    .filter((name) => name.startsWith('@gwenjs/') && !npms.has(name) && !BASE_PACKAGES.includes(name))
+    .map((name) => {
+      const message = `${spec} peers on ${name}, which has no entry in registry.json and is not a base package`
+      return fail('REGISTRY:PEER_UNKNOWN', `${message} (${BASE_PACKAGES.join(', ')})`)
+    })
+  if (published !== declared) {
+    const message = `${spec} peers on the plugins [${published}], registry.json brings [${declared}]`
+    errors.push(fail('REGISTRY:BRINGS_MISMATCH', message))
+  }
+  return errors
+}
+
+/**
  * Resolution check of one entry. `manifest` is the manifest of `<npm>@<tag>` or `undefined`;
  * `module` is `{ isModule, name }` read from its `./module` default export, or `{ error }`.
  */
-export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [] }) {
+export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, bases = [], npms = new Set() }) {
   const spec = `${entry.npm}@${tag}`
   if (!manifest) return [notFound(spec, registryUrl, reason)]
   const errors = []
@@ -159,7 +184,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
       ),
     )
   }
-  errors.push(...checkVersion(spec, manifest, entry.version))
+  errors.push(...checkVersion(spec, manifest, entry.version), ...checkBrings(spec, entry, manifest, npms))
   return errors
 }
 
@@ -171,6 +196,7 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
 /**
  * Offline contract rules: `version` is an npm range, a `hookNamespace` is unique, never a core
  * namespace and never the namespace of another framework package (its owner may declare it),
+ * a kit brings other entries,
  * every preset lists the npm package of an entry, the version of its template is an npm range,
  * and a preset name is used once.
  * @param {{ modules: object[], presets?: Preset[] }} registry
@@ -179,8 +205,12 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
 export function checkContract(registry) {
   const errors = []
   const owners = new Map()
+  const npms = new Set(registry.modules.map((m) => m.npm))
   for (const entry of registry.modules) {
     const report = (code, message) => errors.push({ entry: entry.name, ...fail(code, message) })
+    for (const npm of (entry.brings ?? []).filter((n) => !npms.has(n) || n === entry.npm)) {
+      report('REGISTRY:BRINGS_UNKNOWN', `${entry.name} brings ${npm}, which is not the npm package of another entry of registry.json`)
+    }
     if (entry.version !== undefined && !semver.validRange(entry.version)) {
       report('REGISTRY:VERSION_MISMATCH', `${entry.name} version "${entry.version}" is not a valid npm range`)
     }
@@ -197,7 +227,6 @@ export function checkContract(registry) {
       owners.set(ns, entry.name)
     }
   }
-  const npms = new Set(registry.modules.map((m) => m.npm))
   const seen = new Set()
   for (const preset of registry.presets ?? []) {
     const report = (code, message) => errors.push({ entry: preset.name, ...fail(code, message) })
@@ -286,6 +315,7 @@ const lookup = (resolver, spec) =>
 export async function checkResolution(registry, { tag, registryUrl, resolver }) {
   const entries = registry.modules
   const npmOf = new Map(entries.map((e) => [e.name, e.npm]))
+  const npms = new Set(npmOf.values())
   const lookups = await Promise.all(entries.map((e) => lookup(resolver, `${e.npm}@${tag}`)))
   const loadable = entries
     .map((e, i) => ({ e, manifest: lookups[i].manifest }))
@@ -298,6 +328,7 @@ export async function checkResolution(registry, { tag, registryUrl, resolver }) 
       registryUrl,
       reason: lookups[i].reason,
       bases: (entry.extends ?? []).map((name) => npmOf.get(name)).filter(Boolean),
+      npms,
     }).map((e) => ({ entry: entry.name, ...e })),
   )
   return [...errors, ...(await checkTemplates(registry.presets ?? [], { tag, registryUrl, resolver }))]

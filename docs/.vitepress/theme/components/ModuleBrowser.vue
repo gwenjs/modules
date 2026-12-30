@@ -13,10 +13,21 @@ interface GwenModule {
   type: 'official' | 'community'
   deprecated: boolean
   compatibility: { gwen: string }
+  /** Absent means plugin. */
+  kind?: 'plugin' | 'kit'
+  /** npm names of the plugins that a kit brings. */
+  brings?: string[]
 }
 
 const all = registryData.modules as GwenModule[]
-const categories = ['All', ...Array.from(new Set(all.map((m) => m.category))).sort()]
+const isKit = (m: GwenModule) => m.kind === 'kit'
+const KITS = 'Kits'
+const categories = [
+  'All',
+  ...(all.some(isKit) ? [KITS] : []),
+  ...Array.from(new Set(all.filter((m) => !isKit(m)).map((m) => m.category))).sort(),
+]
+const nameOf = new Map(all.map((m) => [m.npm, m.displayName]))
 
 const search = ref('')
 const activeCategory = ref('All')
@@ -28,13 +39,14 @@ const filtered = computed(() => {
   return all.filter((m) => {
     if (!showDeprecated.value && m.deprecated) return false
     if (activeType.value !== 'all' && m.type !== activeType.value) return false
-    if (activeCategory.value !== 'All' && m.category !== activeCategory.value) return false
+    if (activeCategory.value !== 'All' && (isKit(m) ? KITS : m.category) !== activeCategory.value) return false
     if (!q) return true
     return (
       m.name.includes(q) ||
       m.displayName.toLowerCase().includes(q) ||
       m.description.toLowerCase().includes(q) ||
-      m.npm.toLowerCase().includes(q)
+      m.npm.toLowerCase().includes(q) ||
+      (m.brings ?? []).some((npm) => npm.toLowerCase().includes(q))
     )
   })
 })
@@ -95,6 +107,9 @@ const filtered = computed(() => {
         </div>
 
         <p class="module-desc">{{ mod.description }}</p>
+        <p v-if="mod.brings" class="brings">
+          Brings: {{ mod.brings.map((npm) => nameOf.get(npm) ?? npm).join(', ') }}
+        </p>
 
         <div class="card-footer">
           <code class="npm-name">{{ mod.npm }}</code>
@@ -255,6 +270,12 @@ const filtered = computed(() => {
   flex: 1;
   margin: 0;
   line-height: 1.5;
+}
+
+.brings {
+  font-size: 0.8rem;
+  color: var(--vp-c-text-2);
+  margin: 0;
 }
 
 .card-footer {

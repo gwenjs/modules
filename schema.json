@@ -116,8 +116,23 @@
             "type": "string",
             "minLength": 1,
             "description": "npm range gwen init writes for this module; checked against the published version"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["plugin", "kit"],
+            "description": "Absent means plugin. A kit is a module that brings plugins"
+          },
+          "brings": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "npm names of the entries that a kit brings, the optional ones too: the plugins of its peerDependencies"
           }
-        }
+        },
+        "dependencies": { "brings": { "required": ["kind"], "properties": { "kind": { "const": "kit" } } } },
+        "if": { "required": ["kind"], "properties": { "kind": { "const": "kit" } } },
+        "then": { "required": ["brings"] }
       }
     }
   }
