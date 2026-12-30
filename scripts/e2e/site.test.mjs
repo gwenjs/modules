@@ -11,15 +11,26 @@ import { chromium } from 'playwright'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const real = JSON.parse(readFileSync(join(root, 'registry.json'), 'utf8'))
-const kit = {
-  ...real.modules.find((m) => m.name === 'input'),
-  name: 'test-kit',
-  displayName: 'Test Kit',
-  npm: '@acme/test-kit',
-  category: 'Other',
-  kind: 'kit',
-  brings: ['@gwenjs/physics2d', '@gwenjs/input'],
-}
+const entry = (name, displayName, category, extra = {}) => ({
+  name,
+  displayName,
+  description: `The ${name} package`,
+  npm: `@acme/${name}`,
+  repo: `acme/${name}`,
+  website: '',
+  category,
+  type: 'community',
+  deprecated: false,
+  compatibility: { gwen: '^1.0.0-alpha.0' },
+  ...extra,
+})
+// Entries of the test: a new entry in registry.json must not turn this suite red.
+const plugins = [
+  entry('body2d', 'Physics 2D', 'Physics'),
+  entry('keys', 'Input', 'Input'),
+  entry('tools', 'Tools', 'Other'),
+]
+const kit = entry('test-kit', 'Test Kit', 'Other', { kind: 'kit', brings: ['@acme/body2d', '@acme/keys'] })
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 
 /** The real site, built by VitePress with these entries, and served under /modules/ as on Pages. */
@@ -61,7 +72,7 @@ describe('the site', () => {
   before(async () => {
     browser = await chromium.launch()
     open.push(() => browser.close())
-    for (const modules of [[...real.modules, kit], real.modules.filter((m) => m.kind !== 'kit')]) {
+    for (const modules of [[...plugins, kit], plugins]) {
       const site = await buildSite(modules)
       open.unshift(() => site.close())
       if (withKit) today = site
@@ -93,10 +104,9 @@ describe('the site', () => {
 
   it('keeps a kit out of the categories of the plugins, and all of them under All', async () => {
     const { names, pill } = await browse(withKit)
-    assert.equal((await names()).length, real.modules.filter((m) => !m.deprecated).length + 1)
+    assert.deepEqual(await names(), ['Physics 2D', 'Input', 'Tools', 'Test Kit'])
     await pill('Other').click()
-    assert.ok((await names()).length > 0, 'Other has a plugin')
-    assert.ok(!(await names()).includes('Test Kit'), 'a kit is not one of the Other plugins')
+    assert.deepEqual(await names(), ['Tools'])
   })
 
   it('shows an entry without kind as a plugin, as today', async () => {
@@ -109,13 +119,15 @@ describe('the site', () => {
     assert.equal(await none.pill('Input').count(), 1)
   })
 
-  it('finds a kit by the name of a plugin it brings', async () => {
+  it('finds a kit by the npm name of a plugin it brings, and by the name on its card', async () => {
     const { page, names } = await browse(withKit)
-    await page.locator('.search-input').fill('physics2d')
-    assert.deepEqual((await names()).sort(), ['Physics 2D', 'Test Kit'])
+    for (const text of ['body2d', 'Physics 2D']) {
+      await page.locator('.search-input').fill(text)
+      assert.deepEqual(await names(), ['Physics 2D', 'Test Kit'], text)
+    }
   })
 
-  it('has the guide in French, one link away from the English one, and back', async () => {
+  it('has the guide in French, one link away from the English guide, and back to it', async () => {
     const page = await browser.newPage()
     await page.goto(`${withKit.url}/contributing`)
     const link = page.locator('.VPNavBarTranslations a', { hasText: 'Français' })
@@ -124,7 +136,12 @@ describe('the site', () => {
     assert.match(await page.locator('h1').innerText(), /Proposer un module/)
     assert.equal(await page.locator('html').getAttribute('lang'), 'fr')
     const back = page.locator('.VPNavBarTranslations a', { hasText: 'English' })
-    const answer = await page.goto(new URL(await back.getAttribute('href'), page.url()).href)
-    assert.equal(answer.status(), 200)
+    const links = await page.locator('.VPNavBarMenu a').evaluateAll((all) => all.map((a) => a.href))
+    const home = await page.locator('.VPNavBarTitle a').evaluate((a) => a.href)
+    assert.equal(links.length, 2)
+    for (const url of [...links, home]) assert.equal((await fetch(url)).status, 200, url)
+    assert.equal(new URL(home).pathname, '/modules/')
+    await page.goto(new URL(await back.getAttribute('href'), page.url()).href)
+    assert.match(await page.locator('h1').innerText(), /Contributing a Module/)
   })
 })
