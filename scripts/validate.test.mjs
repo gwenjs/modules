@@ -311,6 +311,42 @@ describe('the inspector entry', () => {
   })
 })
 
+describe('the renderer-canvas entry', () => {
+  const entry = pending.modules.find((m) => m.name === 'renderer-canvas')
+  const services = ['layerManager', 'screenService', 'transform:2d', 'viewportManager']
+  const lines = (gwen) => {
+    assert.ok(entry, 'pending.json has a renderer-canvas entry')
+    const manifest = { ...withModuleEntry, peerDependencies: { '@gwenjs/core': '^1.0.0-alpha.0' }, gwen }
+    const errors = api().checkEntry(entry, manifest, goodModule('@gwenjs/renderer-canvas'), { ...context, file: 'pending.json' })
+    return errors.map((e) => `${e.code} ${e.message}`)
+  }
+
+  it('declares the fields of the package', () => {
+    assert.deepEqual(entry, {
+      name: 'renderer-canvas',
+      displayName: 'Canvas Renderer',
+      description: '2D canvas renderer: boxes and pictures on one canvas, with HUD texts over it',
+      npm: '@gwenjs/renderer-canvas',
+      repo: 'gwenjs/renderer-canvas',
+      website: 'https://github.com/gwenjs/renderer-canvas',
+      category: 'Rendering',
+      type: 'official',
+      deprecated: false,
+      compatibility: { gwen: '^1.0.0-alpha.0' },
+      provides: ['renderer:canvas'],
+      requires: { services },
+    })
+  })
+
+  it('is accepted with the contract of the package, and reported when the package asks for another service', () => {
+    const gwen = { type: 'plugin', provides: ['renderer:canvas'], requires: { services } }
+    assert.deepEqual(lines(gwen), [])
+    assert.deepEqual(lines({ ...gwen, requires: { services: [...services, 'cameraManager'] } }), [
+      'REGISTRY:CONTRACT_MISMATCH @gwenjs/renderer-canvas@integration gwen.requires.services is [cameraManager, layerManager, screenService, transform:2d, viewportManager], pending.json says [layerManager, screenService, transform:2d, viewportManager]',
+    ])
+  })
+})
+
 describe('the sprite entry', () => {
   const entry = pending.modules.find((m) => m.name === 'sprite')
   const ask = (peers) => {
