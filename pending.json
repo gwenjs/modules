@@ -13,6 +13,20 @@
       "compatibility": { "gwen": "^1.0.0-alpha.0" }
     },
     {
+      "name": "renderer-canvas",
+      "displayName": "Canvas Renderer",
+      "description": "2D canvas renderer: boxes and pictures on one canvas, with HUD texts over it",
+      "npm": "@gwenjs/renderer-canvas",
+      "repo": "gwenjs/renderer-canvas",
+      "website": "https://github.com/gwenjs/renderer-canvas",
+      "category": "Rendering",
+      "type": "official",
+      "deprecated": false,
+      "compatibility": { "gwen": "^1.0.0-alpha.0" },
+      "provides": ["renderer:canvas"],
+      "requires": { "services": ["layerManager", "screenService", "transform:2d", "viewportManager"] }
+    },
+    {
       "name": "platformer-2d",
       "displayName": "Platformer 2D",
       "description": "Kit for 2D platformers: a hero that runs and jumps, levels, enemies, coins and doors",
