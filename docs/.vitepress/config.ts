@@ -22,6 +22,7 @@ export default defineConfig({
   themeConfig: {
     i18nRouting: false,
     logoLink: '/modules/',
+    notFound: { linkText: 'Go to the guide', linkLabel: 'go to the guide' },
     nav: [
       { text: 'Browse Modules', link: '/browse' },
       { text: 'Submit a Module', link: '/contributing' },
