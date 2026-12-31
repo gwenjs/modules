@@ -54,7 +54,7 @@
       "deprecated": false,
       "compatibility": { "gwen": "^1.0.0-alpha.0" },
       "provides": ["renderer:html", "renderer-html:extension"],
-      "requires": { "services": ["layerManager", "viewportManager", "transform:2d"], "optional": ["cameraManager"] },
+      "requires": { "services": ["layerManager", "viewportManager", "transform:2d"], "optional": ["cameraManager", "screenService"] },
       "hookNamespace": "renderer-html"
     },
     {
