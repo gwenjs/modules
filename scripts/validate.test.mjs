@@ -120,7 +120,7 @@ describe('registry.json', () => {
       },
       'renderer-html': {
         provides: ['renderer:html', 'renderer-html:extension'],
-        requires: { services: ['layerManager', 'viewportManager', 'transform:2d'], optional: ['cameraManager'] },
+        requires: { services: ['layerManager', 'viewportManager', 'transform:2d'], optional: ['cameraManager', 'screenService'] },
         hookNamespace: 'renderer-html',
       },
       camera2d: {
