@@ -39,7 +39,7 @@ const plugins = [plugin('input'), plugin('camera2d')]
 function repoWith(modules) {
   const dir = tempDir()
   mkdirSync(join(dir, 'scripts'))
-  for (const file of ['scripts/validate.mjs', 'schema.json']) copyFileSync(join(root, file), join(dir, file))
+  for (const file of ['scripts/validate.mjs', 'scripts/contract.mjs', 'schema.json']) copyFileSync(join(root, file), join(dir, file))
   writeFileSync(join(dir, 'registry.json'), JSON.stringify({ version: '1', generatedAt: '2026-12-01T00:00:00.000Z', modules }))
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'))
   return dir

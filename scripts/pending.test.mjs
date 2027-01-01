@@ -39,7 +39,7 @@ const npmCache = tempDir()
 async function validate({ registry, pending, args = [] }) {
   const dir = tempDir()
   mkdirSync(join(dir, 'scripts'))
-  for (const file of ['scripts/validate.mjs', 'schema.json']) copyFileSync(join(root, file), join(dir, file))
+  for (const file of ['scripts/validate.mjs', 'scripts/contract.mjs', 'schema.json']) copyFileSync(join(root, file), join(dir, file))
   const header = { version: '1', generatedAt: '2026-12-01T00:00:00.000Z' }
   writeFileSync(join(dir, 'registry.json'), JSON.stringify({ ...header, modules: registry }))
   if (pending) writeFileSync(join(dir, 'pending.json'), pending === 'null' ? pending : JSON.stringify(pending))

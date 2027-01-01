@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import semver from 'semver'
+import { contractDiffs } from './contract.mjs'
 
 const run = promisify(execFile)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -156,32 +157,10 @@ export function checkEntry(entry, manifest, module, { tag, registryUrl, reason, 
       ),
     )
   }
-  // The published `gwen` field is the contract the entry mirrors; an absent list is an empty one.
-  const gwen = manifest.gwen ?? {}
-  const lists = (value) => [...new Set(Array.isArray(value) ? value : [])].sort()
-  const contract = [
-    ['provides', gwen.provides, entry.provides],
-    ['requires.plugins', gwen.requires?.plugins, entry.requires?.plugins],
-    ['requires.services', gwen.requires?.services, entry.requires?.services],
-    ['requires.optional', gwen.requires?.optional, entry.requires?.optional],
-  ]
-  for (const [key, published, declared] of contract) {
-    if (JSON.stringify(lists(published)) !== JSON.stringify(lists(declared))) {
-      errors.push(
-        fail(
-          'REGISTRY:CONTRACT_MISMATCH',
-          `${spec} gwen.${key} is [${lists(published).join(', ')}], ${file} says [${lists(declared).join(', ')}]`,
-        ),
-      )
-    }
-  }
-  if (gwen.hookNamespace !== entry.hookNamespace) {
-    const show = (value) => (value === undefined ? 'none' : JSON.stringify(value))
+  // The published `gwen` field is the contract the entry mirrors.
+  for (const { key, published, declared } of contractDiffs(entry, manifest.gwen)) {
     errors.push(
-      fail(
-        'REGISTRY:CONTRACT_MISMATCH',
-        `${spec} gwen.hookNamespace is ${show(gwen.hookNamespace)}, ${file} says ${show(entry.hookNamespace)}`,
-      ),
+      fail('REGISTRY:CONTRACT_MISMATCH', `${spec} gwen.${key} is ${published}, ${file} says ${declared}`),
     )
   }
   errors.push(...checkVersion(spec, manifest, entry.version, file), ...checkBrings(spec, entry, manifest, npms, file))
